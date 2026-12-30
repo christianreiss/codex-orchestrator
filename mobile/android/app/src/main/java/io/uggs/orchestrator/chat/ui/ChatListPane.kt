@@ -6,11 +6,14 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,6 +72,7 @@ import java.time.ZoneId
 internal data class ChatPlace(val conversation: String? = null, val project: String? = null, val fresh: Boolean = false, val tasks: Boolean = false, val settings: Boolean = false)
 
 /** Search, a new chat, projects, then the conversations: pinned, today, earlier. The same in the drawer of a phone and beside a wide page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatListPane(vm: ChatListViewModel, place: ChatPlace, navigator: AppNavigator, onPicked: () -> Unit, modifier: Modifier = Modifier) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -116,11 +120,14 @@ internal fun ChatListPane(vm: ChatListViewModel, place: ChatPlace, navigator: Ap
             if (ui.searching) item("searching") { Box(Modifier.fillMaxWidth().padding(Space.s4), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } }
             if (ui.more) item("more") { QuietButton(vm::loadMore, Modifier.fillMaxWidth(), enabled = !ui.loadingMore, muted = true) { Text(stringResource(R.string.ichat_list_more)) } }
         }
-        RowDivider()
-        Column(Modifier.padding(horizontal = Space.s3, vertical = Space.s1)) {
-            SideRow(AppIcons.Scheduled, stringResource(R.string.ichat_tasks), place.tasks, "chat-tasks") { go { navigator.openChatTasks() } }
-            SideRow(if (ui.archived) AppIcons.ChatList else AppIcons.Archive, stringResource(if (ui.archived) R.string.ichat_archived_leave else R.string.ichat_archived), false, "chat-archived") { vm.setArchived(!ui.archived) }
-            SideRow(AppIcons.Memory, stringResource(R.string.ichat_settings), place.settings, "chat-settings") { go { navigator.openChatSettings() } }
+        // Above the keyboard of a tablet, and during a search, the room belongs to the conversations.
+        if (ui.query.isBlank() && !WindowInsets.isImeVisible) {
+            RowDivider()
+            Column(Modifier.padding(horizontal = Space.s3, vertical = Space.s1)) {
+                SideRow(AppIcons.Scheduled, stringResource(R.string.ichat_tasks), place.tasks, "chat-tasks") { go { navigator.openChatTasks() } }
+                SideRow(if (ui.archived) AppIcons.ChatList else AppIcons.Archive, stringResource(if (ui.archived) R.string.ichat_archived_leave else R.string.ichat_archived), false, "chat-archived") { vm.setArchived(!ui.archived) }
+                SideRow(AppIcons.Memory, stringResource(R.string.ichat_settings), place.settings, "chat-settings") { go { navigator.openChatSettings() } }
+            }
         }
     }
     if (newProject) NewProjectDialog(vm, { go { navigator.openChatProject(it) } }) { newProject = false }

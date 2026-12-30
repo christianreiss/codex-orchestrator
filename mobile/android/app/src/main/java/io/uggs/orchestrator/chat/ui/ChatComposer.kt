@@ -144,7 +144,7 @@ internal fun ChatComposer(ui: ChatUi, vm: ChatViewModel, actions: ComposerAction
     LaunchedEffect(ui.draft.revision) { if (ui.draft.text != field.text) field = TextFieldValue(ui.draft.text, TextRange(ui.draft.text.length)) }
     fun send() { if (ui.canSend) { haptics.confirm(); vm.send() } }
     Surface(modifier.fillMaxWidth().testTag("chat-composer"), color = colors.surface) {
-        Column(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter).padding(top = Space.s1, bottom = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Column(Modifier.padding(horizontal = Layout.gutter).contentWidth(MaxWidth.Chat).padding(top = Space.s1, bottom = Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             problemText(ui)?.let { Text(it, Modifier.testTag("chat-problem").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = colors.error) }
             Surface(Modifier.fillMaxWidth(), shape = FieldShape, color = AppTheme.status.control, border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outline)) {
                 Column(Modifier.padding(Space.s1)) {

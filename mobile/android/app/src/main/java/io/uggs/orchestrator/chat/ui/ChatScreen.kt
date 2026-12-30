@@ -241,7 +241,7 @@ private fun Status(ui: ChatUi, onRetry: () -> Unit) {
         !ui.running && waiting.isNotEmpty() -> stringResource(R.string.ichat_waiting_for, waiting.joinToString(", "))
         else -> null
     } ?: return
-    Row(Modifier.contentWidth(MaxWidth.Chat).padding(horizontal = Layout.gutter, vertical = Space.s1), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Row(Modifier.padding(horizontal = Layout.gutter, vertical = Space.s1).contentWidth(MaxWidth.Chat), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(text, Modifier.weight(1f, fill = false).testTag("chat-status").semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (stale) QuietButton(onRetry, Modifier.testTag("chat-status-retry")) { Text(stringResource(R.string.action_retry)) }
     }

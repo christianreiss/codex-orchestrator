@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -39,6 +40,7 @@ import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.harness.CompanionTestServer
 import io.uggs.orchestrator.harness.Fixtures
 import io.uggs.orchestrator.harness.screenshot
+import io.uggs.orchestrator.harness.waitForStillLayout
 import io.uggs.orchestrator.harness.waitForTag
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -104,6 +106,8 @@ class ChatUiTest {
     private fun waitFor(tag: String) = compose.waitForTag(tag)
     private fun waitText(text: String) = compose.waitUntil(15_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun tap(tag: String) = compose.onNodeWithTag(tag).performClick()
+    /** In a wide window the list stands beside the page. */
+    private fun openList() { if (compose.exists("chat-open-list")) { tap("chat-open-list"); compose.waitForStillLayout() } }
     private fun show(tag: String) = compose.onNodeWithTag("chat-messages").performScrollToNode(hasTestTag(tag))
     /** Through the rule: what a tap starts goes on only while the test's clock runs. */
     private fun until(what: String, check: () -> Boolean) = compose.waitUntil(what, 10_000, check)
@@ -111,9 +115,11 @@ class ChatUiTest {
     @Test fun aNewConversationIsWrittenAnsweredLiveAndStopsWithATap() {
         launch()
         waitFor("nav-chat")
-        // Five places in the bar: Settings has gone up to Overview.
-        assertTrue(compose.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isEmpty())
-        waitFor("overview-settings")
+        // Five places in the bar: Settings has gone up to Overview. The rail of a wide window has room for all.
+        if (!compose.exists("nav-rail")) {
+            assertTrue(compose.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isEmpty())
+            waitFor("overview-settings")
+        }
         tap("nav-chat")
         waitFor("chat-greeting")
         compose.onNodeWithTag("chat-greeting").assertTextContains("Chris", substring = true)
@@ -202,15 +208,19 @@ class ChatUiTest {
         launch(link("orchestrator://iris"))
         waitFor("chat-greeting")
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("nav-badge-count", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        tap("chat-open-list")
+        openList()
         waitFor("chat-row")
         assertEquals(2, compose.onAllNodesWithTag("chat-row").fetchSemanticsNodes().size)
         compose.screenshot("chat-list")
         compose.onNodeWithTag("chat-search").performTextInput("Ei")
         waitFor("chat-hit")
+        assertTrue("a search has the room for what it finds", !compose.exists("chat-settings"))
         compose.screenshot("chat-list-search")
         tap("chat-search-clear")
-        waitText("Alte Reise")
+        // The keyboard is still open: conversations stay in view above it.
+        compose.waitUntil("the list is back", 10_000) { compose.exists("chat-new") && compose.exists("chat-row") }
+        compose.onNodeWithTag("chat-search").performImeAction()
+        compose.waitForStillLayout()
 
         compose.onNodeWithText("Eier kochen").performTouchInput { longClick() }
         waitFor("chat-row-sheet")
@@ -221,6 +231,8 @@ class ChatUiTest {
         tap("confirm-dialog-confirm")
         until("renamed") { server.requests("PATCH", "/chat/conversations/c").any { it.body == """{"title":"Frühstück"}""" } }
 
+        waitFor("chat-row")
+        compose.waitForStillLayout()
         compose.onAllNodesWithTag("chat-row").onLast().performClick()
         waitText("Hallo Chris")
         // Looked at: the server is told, once.
@@ -281,7 +293,7 @@ class ChatUiTest {
         compose.onNodeWithContentDescription(context.getString(R.string.ichat_new)).performClick()
         waitFor("chat-greeting")
         until("the answer to the send is there") { server.graph.session.value!!.chatDrafts.current("c").notSent != null }
-        tap("chat-open-list")
+        openList()
         compose.onNodeWithTag("chat-row").performClick()
         waitFor("chat-problem")
         compose.onNodeWithTag("chat-field").assertTextContains("Halb fertig")
