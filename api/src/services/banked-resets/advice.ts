@@ -29,6 +29,12 @@ import type { BankedResetAdvice } from '../../contracts/quota-pace.js';
 // The wire types live in the import-free contract the console imports; their names stay here.
 export type { BankedAdviceState, BankedResetAdvice } from '../../contracts/quota-pace.js';
 
+/**
+ * Names one account's grant in the advice map. `grant_key` alone does not: several accounts can
+ * hold the same grant, and each account's advice follows its own usage and reset.
+ */
+export const bankedAdviceKey = (accountId: number, grantKey: string) => `${accountId}:${grantKey}`;
+
 export interface AdviceGrant {
   accountId: number;
   grant_key: string;
@@ -52,6 +58,7 @@ export interface AdviceInput {
   short: ReadonlyMap<number, { used: number | null; resetsAt: number | null }>;
   cooldownUntil: ReadonlyMap<number, number | null>;
   grants: readonly AdviceGrant[];
+  /** The last advice, by `bankedAdviceKey`. */
   previous?: ReadonlyMap<string, BankedResetAdvice>;
 }
 
@@ -113,12 +120,16 @@ function steady(next: BankedResetAdvice, previous: BankedResetAdvice | undefined
   return { ...next, from: previous.from, until: previous.until, text: render ? render(from, until) : next.text };
 }
 
+/** The advice for each live grant, by `bankedAdviceKey`. */
 export function bankedResetAdvice(input: AdviceInput): Map<string, BankedResetAdvice> {
   const { now } = input;
   const out = new Map<string, BankedResetAdvice>();
   const byId = new Map(input.accounts.map((a) => [a.id, a]));
   const name = (id: number) => input.labels.get(id) ?? `account ${id}`;
-  const set = (g: AdviceGrant, advice: BankedResetAdvice, render?: Render) => out.set(g.grant_key, steady(advice, input.previous?.get(g.grant_key), render));
+  const set = (g: AdviceGrant, advice: BankedResetAdvice, render?: Render) => {
+    const key = bankedAdviceKey(g.accountId, g.grant_key);
+    out.set(key, steady(advice, input.previous?.get(key), render));
+  };
   const placed = new Map<number, number[]>();
   const withBonuses = () => input.accounts.map((a) => ({ ...a, bonuses: [...(a.bonuses ?? []), ...(placed.get(a.id) ?? [])] }));
 

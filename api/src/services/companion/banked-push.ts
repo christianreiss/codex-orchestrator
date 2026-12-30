@@ -2,6 +2,7 @@ import type { Database } from '../../db/client.js';
 import { readFleetEngineState } from '../engine-switch.js';
 import { readEnginePace } from '../quota-pace/cache.js';
 import { spanText } from '../quota-pace.js';
+import { bankedAdviceKey } from '../banked-resets/advice.js';
 import { bankedResetViews, type BankedResetGrantView } from '../banked-resets/view.js';
 
 /**
@@ -52,7 +53,7 @@ export async function bankedAlerts(
       if (!Number.isFinite(end) || end <= now) continue;
       const expiresAt = new Date(end).toISOString();
       if (end - now <= BANKED_EXPIRY_PUSH_MS) out.push({ accountId, grantKey: g.grant_key, occasion: 'expiry48', expiresAt });
-      if (advice[g.grant_key]?.state === 'use_now') out.push({ accountId, grantKey: g.grant_key, occasion: 'use_now', expiresAt });
+      if (advice[bankedAdviceKey(accountId, g.grant_key)]?.state === 'use_now') out.push({ accountId, grantKey: g.grant_key, occasion: 'use_now', expiresAt });
     }
   }
   return out;
@@ -75,7 +76,7 @@ export async function bankedPushData(
   if (!(await readFleetEngineState(db)).claude) return null;
   const g = (await bankedResetViews(db, [account.id], now)).get(account.id)?.grants.find((x) => x.grant_key === key.grantKey);
   if (!g || !live(g) || !g.ends_at || Date.parse(g.ends_at) <= now) return null;
-  const advice = readEnginePace('claude')?.banked?.advice[g.grant_key] ?? null;
+  const advice = readEnginePace('claude')?.banked?.advice[bankedAdviceKey(account.id, g.grant_key)] ?? null;
   if (key.occasion === 'use_now' && advice?.state !== 'use_now') return null;
   const what = KIND_WORDS[g.kind];
   const summary =

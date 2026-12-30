@@ -5340,8 +5340,8 @@ not read yet.
   and `grants[]` with a derived `state`: `usable`, `held`, `pending`, `used_up`, `expired`, `gone`, and
   `advice` (below; null for spent grants or without a pace).
 - **Advice** (`api/src/services/banked-resets/advice.ts`, computed by the quota-pace worker with Claude's
-  pace and cached as `EnginePace.banked`: `advice` per `grant_key` and `line`, the pool's one recommendation,
-  shown on the Pace panel). Per grant `{state, from, until, gain_hours, text}`, `state` one of `use_now`,
+  pace and cached as `EnginePace.banked`: `advice` keyed `<account id>:<grant_key>`, because several accounts
+  can hold the same grant, and `line`, the pool's one recommendation, shown on the Pace panel). Per grant `{state, from, until, gain_hours, text}`, `state` one of `use_now`,
   `window`, `hold`, `expires_unused`, `not_usable`, `on_demand`:
   - `weekly`/`full`: every whole hour from now (or the grant's start or cooldown) to its end is tried in
     `simulatePool` with the account refilled there (`SimAccount.bonuses`; the reset schedule stays). The gain

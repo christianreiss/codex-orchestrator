@@ -86,7 +86,7 @@ export async function hostBankedResets(
 ): Promise<{ accounts: Map<number, HostBankedAccount>; pool: HostBankedPool }> {
   const advice = pace?.banked?.advice ?? {};
   const views = new Map(
-    [...(await bankedResetViews(db, accountIds, now))].map(([id, v]) => [id, withBankedAdvice(v, advice)!] as const),
+    [...(await bankedResetViews(db, accountIds, now))].map(([id, v]) => [id, withBankedAdvice(id, v, advice)!] as const),
   );
   return {
     accounts: new Map([...views].map(([id, v]) => [id, hostBankedAccount(v)])),
