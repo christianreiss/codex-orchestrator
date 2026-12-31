@@ -101,6 +101,10 @@ class ChatAppTest(unittest.TestCase):
         self.assertEqual({"available", "version", "images", "documents", "web_search", "thinking", "efforts"},
                          set(answer["engines"]["claude"]))
 
+    def test_another_address_needs_an_engine_that_takes_one(self):
+        self.refused(400, "invalid_request", provider_url="http://api:8080/x")
+        self.refused(400, "invalid_request", provider_url="file:///etc/passwd")
+
     def test_a_turn_streams_and_its_session_resumes(self):
         conversation = str(uuid.uuid4())
         events = self.turn(conversation=conversation, history="earlier words")

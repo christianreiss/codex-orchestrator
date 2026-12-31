@@ -1,3 +1,7 @@
+# 2026-12-31
+
+- **Iris Chat can use up the monthly API credit first.** Anthropic keys come with a credit that lapses every month. Switch on **Chat settings → Use API credit first**, and Claude's answers, talks, research, scheduled tasks and titles are paid from it; when it is used up, the subscription takes over without a word. Keys without a credit are never used. **Details** under an answer says which of the two paid. The switch is off at first, and your apps' API keys are not affected.
+
 # 2026-12-30
 
 - **A leaked API key is exchanged, not doubled.** An agent whose key got out, or that found one lying around, now asks to exchange it. You allow it on the phone or under **API keys**, and in one step the old key stops and the new one takes its place: same name, same settings, same secret. Until you answer, and if you decline, nothing changes. There is no overlap: what still runs with the old key needs a restart, and the agent is told so. Migration 0245.

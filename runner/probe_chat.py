@@ -286,6 +286,47 @@ def probe_failures(engine: str) -> list[str]:
     return report(f"chat {engine} failures", faults)
 
 
+def probe_credit() -> list[str]:
+    """An answer the API credit pays: the turn's token as a key, at the door of the API instead of the provider."""
+    door, token = f"http://127.0.0.1:{stand_in.PORT}/door", "canary-turn-token"
+    fields = {"auth_json": {"api_key": token}, "provider_url": door}
+    conversation, session, faults = str(uuid.uuid4()), None, []
+    for prompt in ("hello", "again-yak"):
+        reset()
+        stand_in.keys.clear()
+        stand_in.calls[:] = [("mcp__iris__remember", {"text": "note"}), ("WebSearch", {"query": "probe"})]
+        commands: list[str] = []
+        stand_in.on_request[:] = [lambda: commands.append(command_lines())]
+        try:
+            out = asyncio.run(events(request_body("claude", conversation, prompt=prompt, resume=session, **fields)))
+        finally:
+            stand_in.on_request.clear()
+        session = out[-1].get("session")
+        asked = {entry for entry in stand_in.keys if not entry[0].startswith("/mcp")}
+        if out[-1]["type"] != "done" or not session or out[0].get("resumed") is not (prompt != "hello"):
+            faults.append(f"the turn did not run from ready to done: {out[0]} {out[-1]}")
+        if not asked or any(path not in ("/door/v1/messages", "/door/v1/messages/count_tokens") or (key, bearer) != (token, None)
+                            for path, key, bearer in asked):
+            faults.append(f"asked with another key or at another address: {sorted(map(str, asked))}")
+        if len([event for event in out if event["type"] == "search"]) != 1 or len(mcp_calls) != 1:
+            faults.append("the search or the Iris tool did not run")
+        if any(token in line for line in commands) or token in json.dumps(out):
+            faults.append("the turn's token is on a command line or in the stream")
+    reset()
+    stand_in.keys.clear()
+    stand_in.failures[:] = [402]
+    try:
+        out = asyncio.run(events(request_body("claude", str(uuid.uuid4()), web_search=False, mcp=None, **fields)))
+    finally:
+        stand_in.failures.clear()
+    if out[-1]["type"] != "error" or any(event["type"] == "text" for event in out):
+        faults.append(f"a used-up credit ended as {out[-1]}")
+    if len(stand_in.keys) != 1:
+        faults.append(f"a used-up credit was asked {len(stand_in.keys)} times")
+    chat_sessions.delete(conversation)
+    return report("chat claude on the API credit", faults)
+
+
 def run_all(engines: tuple[str, ...] = chat_engines.ENGINES) -> list[str]:
     server = stand_in.Server(("127.0.0.1", MCP_PORT), Iris)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -313,6 +354,8 @@ def run_all(engines: tuple[str, ...] = chat_engines.ENGINES) -> list[str]:
             faults += probe_turn(engine, conversation)
             faults += probe_bare(engine)
             faults += probe_failures(engine)
+            if engine == "claude":
+                faults += probe_credit()
             stored = [entry for _, _, files in os.walk(sessions) for entry in files]
             chat_sessions.delete(conversation)
             if any(not name.endswith(".json") for name in stored):

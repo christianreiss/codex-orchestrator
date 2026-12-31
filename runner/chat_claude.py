@@ -19,7 +19,8 @@ from chat_engines import MINIMUM_CREDENTIAL_SECONDS, Outcome, Turn
 from chat_events import classify, count, expired, failure
 from chat_process import CliProcess, TurnError
 
-capabilities = {"images": True, "documents": "native", "web_search": True, "thinking": True, "efforts": True}
+capabilities = {"images": True, "documents": "native", "web_search": True, "thinking": True, "efforts": True,
+                "provider_url": True}
 ENV = {
     "ENABLE_TOOL_SEARCH": "false",  # offer the named tools themselves, not a search over them
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
@@ -41,6 +42,10 @@ def prepare(auth: dict) -> tuple[dict, str]:
     env, home, _ = claude.prepare_env(auth)
     env.update(ENV)
     return env, home
+
+
+def provider_env(url: str) -> dict:
+    return {"ANTHROPIC_BASE_URL": url}
 
 
 def version() -> str:

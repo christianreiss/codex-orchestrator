@@ -14,6 +14,7 @@ import tempfile
 import threading
 import tomllib
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -160,6 +161,17 @@ class ClaudeRecordingTest(EngineCase):
         content = json.loads(chat_claude._message(turn))
         self.assertTrue(content["client_composed"])
         self.assertEqual(["image", "document", "document", "text"], [b["type"] for b in content["message"]["content"]])
+
+    def test_the_api_credit_is_a_key_at_another_address(self):
+        payload = types.SimpleNamespace(auth_json={"api_key": "turn-token"}, provider_url="http://api:8080/door")
+        self.assertTrue(chat_claude.check(payload.auth_json))
+        env, home = chat_engines.prepare(chat_claude, payload)
+        self.addCleanup(shutil.rmtree, home, True)
+        self.assertEqual(("turn-token", "http://api:8080/door"), (env["ANTHROPIC_API_KEY"], env["ANTHROPIC_BASE_URL"]))
+        payload = types.SimpleNamespace(auth_json={"claudeAiOauth": {"accessToken": "sk-ant-oat01-x"}}, provider_url=None)
+        env, home = chat_engines.prepare(chat_claude, payload)
+        self.addCleanup(shutil.rmtree, home, True)
+        self.assertFalse({"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"} & set(env))
 
     def test_missing_conversation_is_named(self):
         turn = self.turn(resume=("11111111-2222-3333-4444-555555555555", {"session.jsonl": b"{}\n"}))

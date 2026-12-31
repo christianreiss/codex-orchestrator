@@ -43,6 +43,9 @@
  *     says. Without one, or once the provider refused all of them for a
  *     used-up credit, no other key is tried: `credit_used_up` (402).
  *
+ *  7. Iris Chat forwards through a `door` of its own (`services/chat/credit.ts`):
+ *     the public surface's switch, default source and pins say nothing about it.
+ *
  * Nothing records request or answer bodies; key telemetry is `last_used_at`,
  * the `last_error_*` columns and, for keys with a credit, the cycle's spend.
  */
@@ -51,6 +54,7 @@ import type { Readable, Transform } from 'node:stream';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { request, type Dispatcher } from 'undici';
 import { addOwnerResponseProof } from '../../control-plane/state/runtime.js';
+import type { OwnerStateSnapshot } from '../../control-plane/state/store.js';
 import type { Database } from '../../db/client.js';
 import type { Env } from '../../env.js';
 import { ApiError } from '../../http/errors.js';
@@ -74,7 +78,7 @@ import {
   type StatusClass,
 } from './failover.js';
 import { clientResponseHeaders, upstreamRequestHeaders } from './headers.js';
-import { PROVIDERS } from './providers.js';
+import { PROVIDERS, type ProviderId } from './providers.js';
 import { reasonForStatus, recordProviderKeyError, recordProviderKeySpend, recordProviderKeyUse } from './telemetry.js';
 import { meterTap, peekErrorBody } from './meter.js';
 import { isCreditProvider } from '../provider-credit/pricing.js';
@@ -98,6 +102,21 @@ export interface ForwardOptions {
    * are no candidates, with or without a fallback that can answer instead.
    */
   creditOnly?: boolean;
+  /**
+   * The request came through another door than the public surface: the path it
+   * stands under, and what must hold while the answer streams (throws when it
+   * does not). The surface's switch, source and pins do not apply then; the
+   * provider's engine switch does.
+   */
+  door?: { basePath: string; holds(snapshot: OwnerStateSnapshot): void };
+}
+
+/** What the monthly credit of a provider's usable keys can do right now. */
+export interface CreditState {
+  /** `none`: no usable key has a monthly credit. `paused`: credit is left, but its keys are cooling down. */
+  state: 'none' | 'ready' | 'paused' | 'used_up';
+  /** The next reset of a used-up credit. */
+  renewsAt: string | null;
 }
 
 /** 402, not 429: SDKs retry a 429 by themselves, and no retry helps before the credit renews. */
@@ -120,6 +139,8 @@ export interface GatewayUpstream {
   forward(req: FastifyRequest, reply: FastifyReply, surface: ApiSurfaceId, signal: AbortSignal, options?: ForwardOptions): Promise<void>;
   /** Admin verification of one stored key (same guarded agent as the forward). */
   verify(id: number): Promise<ProviderKeyMeta | null>;
+  /** Whether a `creditOnly` forward would find a key now. */
+  creditState(provider: ProviderId): Promise<CreditState>;
   readonly keys: ProviderApiKeyService;
   readonly config: UpstreamConfig;
   close(): Promise<void>;
@@ -286,16 +307,17 @@ export function createGatewayUpstream(
     // answer is bound to the provider path's authority.
     const bindUpstreamAuthority = () =>
       addOwnerResponseProof(`gateway-upstream:${surfaceId}`, (snapshot) => {
-        if (surfaceDisabled(surface, snapshot.setting(surface.disabledFlag)))
-          throw new ApiError(`${surface.label} API disabled by administrator`, { status: 503, code: 'api_disabled', type: 'api_error' });
         if (isTruthyFlagValue(snapshot.setting(ENGINE_DISABLED_FLAGS[provider.engine])))
           throw new ApiError(`${provider.label} upstream disabled fleet-wide`, { status: 503, code: 'api_disabled', type: 'api_error' });
+        if (options.door) return options.door.holds(snapshot);
+        if (surfaceDisabled(surface, snapshot.setting(surface.disabledFlag)))
+          throw new ApiError(`${surface.label} API disabled by administrator`, { status: 503, code: 'api_disabled', type: 'api_error' });
         if (!pinned && storedSource(snapshot.setting(surface.sourceFlag)) !== 'upstream')
           throw new ApiError(`${surface.label} API source changed`, { status: 503, code: 'backend_unavailable', type: 'api_error' });
         if (!pinned && routed && storedProviderKey(snapshot.setting(surface.providerKeyFlag)) !== pinnedKeyId)
           throw new ApiError(`${surface.label} API provider key changed`, { status: 503, code: 'backend_unavailable', type: 'api_error' });
       });
-    const path = upstreamPath(req.raw.url ?? '', surface.basePath);
+    const path = upstreamPath(req.raw.url ?? '', options.door?.basePath ?? surface.basePath);
     const currentId = await keys.currentKeyId(provider.id);
     const preferredId = await keys.preferredKeyId(provider.id);
     const now = Date.now();
@@ -426,6 +448,12 @@ export function createGatewayUpstream(
     forward,
     keys,
     config,
+    async creditState(provider) {
+      const now = Date.now(), credits = (await keys.candidates(provider)).filter((key) => key.credit);
+      const left = credits.filter((key) => !key.credit!.exhausted);
+      const state = !credits.length ? 'none' : !left.length ? 'used_up' : left.some((key) => cooldowns.coolingUntil(key.id, now) === null) ? 'ready' : 'paused';
+      return { state, renewsAt: state === 'used_up' ? new Date(Math.min(...credits.map((key) => key.credit!.resetAt))).toISOString() : null };
+    },
     async verify(id) {
       const candidate = await keys.secret(id);
       if (!candidate) return null;

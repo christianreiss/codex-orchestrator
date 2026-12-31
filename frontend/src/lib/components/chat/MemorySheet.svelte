@@ -16,6 +16,7 @@
   import HistoryImportDialog from "./HistoryImportDialog.svelte";
   import ModelChip from "./ModelChip.svelte";
   import NotifySetting from "./NotifySetting.svelte";
+  import CreditSetting from "./CreditSetting.svelte";
   import VoiceSettings from "./VoiceSettings.svelte";
   import { chatUi } from "./state.svelte.ts";
 
@@ -71,7 +72,7 @@
   <Sheet.Content class="w-full sm:max-w-lg" focusSelf tabindex={-1}>
     <Sheet.Header>
       <Sheet.Title>Chat settings</Sheet.Title>
-      <Sheet.Description class="sr-only">Memory, instructions, default model, voice, notifications and import.</Sheet.Description>
+      <Sheet.Description class="sr-only">Memory, instructions, default model, API credit, voice, notifications and import.</Sheet.Description>
     </Sheet.Header>
     {#if settings.isError || memories.isError}
       <StateBlock state="error" message="Could not load your settings" cause={settings.error ?? memories.error} onRetry={() => { void settings.refetch(); void memories.refetch(); }} />
@@ -134,6 +135,8 @@
           {#if failure?.at === "model"}<p class="text-body-sm text-destructive" role="alert">{failure.text}</p>{/if}
         </section>
       {/if}
+
+      <CreditSetting />
 
       {#if status.data}<VoiceSettings speech={status.data.voice} />{/if}
 

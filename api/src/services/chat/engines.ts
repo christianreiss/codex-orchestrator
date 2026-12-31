@@ -13,6 +13,7 @@ import { createRunnerClient } from '../runner-client.js';
 import { createRunnerValidationService } from '../runner-validation.js';
 import { acquireServerAccount, type ServerAccountLease } from '../server-account-lease.js';
 import { TURN_SECONDS, type ChatSelection } from './contracts.js';
+import { accountSource, type AnswerSource, type ChatCredit, type Tried } from './credit.js';
 import type { ChatRunner, EngineCapabilities } from './runner.js';
 
 export interface EngineStatus {
@@ -30,6 +31,7 @@ export class ChatEngines {
   constructor(
     private readonly ctx: RouteContext,
     private readonly runner: ChatRunner,
+    private readonly credit: ChatCredit,
   ) {
     this.backends = createGatewayBackends(ctx);
   }
@@ -52,7 +54,7 @@ export class ChatEngines {
         });
         const reason = !can?.available
           ? 'runner_unreachable'
-          : (await accounts.countLeasable(engine)) === 0
+          : (await accounts.countLeasable(engine)) === 0 && !(await this.credit.ready(engine))
             ? 'no_account'
             : !models.length
               ? 'no_model'
@@ -87,6 +89,12 @@ export class ChatEngines {
     if (selection.effort && !efforts.includes(selection.effort))
       throw new ValidationError(`This model has no effort "${selection.effort}"`, { param: 'selection.effort' });
     return { engine: selection.engine, model, effort: selection.effort };
+  }
+
+  /** Who answers next: the API credit while it is switched on and lasts, then a subscription account. */
+  async source(selection: ChatSelection, prefer: number | null, tried: Tried, hold?: string): Promise<AnswerSource> {
+    if (!tried.credit && (await this.credit.ready(selection.engine))) return this.credit.open(hold);
+    return accountSource(await this.lease(selection, prefer, tried.accounts));
   }
 
   /** The account that answered last keeps the conversation while it can; `exclude` already refused. */

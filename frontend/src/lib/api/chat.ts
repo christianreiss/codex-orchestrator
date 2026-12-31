@@ -85,6 +85,8 @@ export interface Message {
   id: string; parent_id: string | null; role: "user" | "assistant" | "agent"; created_at: string;
   status: MessageStatus; parts: Part[]; files: FileRef[];
   selection: Selection | null; usage: Usage | null; error: { code: string; message: string } | null;
+  /** What answered; null when nobody noted it. */
+  source: "credit" | "subscription" | null;
   siblings: string[];
   /** Agent messages only. */
   from: AgentRef | null;
@@ -114,8 +116,15 @@ export interface TaskInput { name: string; prompt: string; timing: Timing; selec
 export interface Task extends TaskInput { id: string; next_at: string | null; last_at: string | null; conversation_id: string | null; created_at: string }
 export interface PushState { key: string; devices: number }
 
+/** The fleet's switches. `credit`: the monthly API credit answers before a subscription does. */
+export interface ChatModule {
+  enabled: boolean; voice: boolean; credit: boolean;
+  credit_state: "none" | "ready" | "paused" | "used_up"; credit_renews_at: string | null;
+}
+
 export const chatKeys = {
   all: ["chat"] as const,
+  module: ["chat", "module"] as const,
   status: ["chat", "status"] as const,
   lists: ["chat", "conversations"] as const,
   list: (archived: boolean, query: string) => ["chat", "conversations", archived, query] as const,
@@ -155,8 +164,8 @@ export const exportUrl = (id: string, format: "md" | "docx" | "pdf") => `/admin/
 // Every path stands written out: api/test/unit/routes/frontend-path-coverage.test.ts reads them.
 export const chatApi = {
   status: () => api.get<ChatStatus>("/admin/chat/status"),
-  module: () => api.get<{ enabled: boolean; voice: boolean }>("/admin/chat/module"),
-  setModule: (enabled: boolean, voice?: boolean) => api.put<unknown>("/admin/chat/module", { enabled, ...(voice === undefined ? {} : { voice }) }),
+  module: () => api.get<ChatModule>("/admin/chat/module"),
+  setModule: (change: { enabled: boolean; voice?: boolean; credit?: boolean }) => api.put<ChatModule>("/admin/chat/module", change),
   prepareVoice: () => api.post<Voice>("/admin/chat/voice/prepare"),
   list: (archived: boolean, query: string, cursor?: number | null) => {
     const params = new URLSearchParams({ archived: archived ? "1" : "0" });

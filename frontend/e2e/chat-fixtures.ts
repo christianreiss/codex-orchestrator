@@ -4,7 +4,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import type { Action, AgentRef, ChatDocument, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection, ImportedConversation, Memory, MessageHit, Project, ProjectDetail, ProjectFile, Task } from "../src/lib/api/chat";
+import type { Action, AgentRef, ChatDocument, ChatModule, ChatStatus, DocumentRef, FileRef, Preview, Conversation, ConversationDetail, Message, Part, Selection, ImportedConversation, Memory, MessageHit, Project, ProjectDetail, ProjectFile, Task } from "../src/lib/api/chat";
 
 export const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 export const OTHER_ID = "22222222-2222-4222-8222-222222222222";
@@ -34,12 +34,12 @@ export const conversation = (id: string, title: string, extra: Partial<Conversat
   id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], project_id: null, temporary_until: null, fleet_admin: false, ...extra,
 });
 export const userMessage = (id: string, parent: string | null, text: string, extra: Partial<Message> = {}): Message => ({
-  id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id], from: null, ...extra,
+  id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, source: null, siblings: [id], from: null, ...extra,
 });
 export const answerMessage = (id: string, parent: string, parts: Part[], extra: Partial<Message> = {}): Message => ({
   id, parent_id: parent, role: "assistant", created_at: ago(0), status: "complete", parts, files: [],
   selection: { engine: "claude", model: "claude-sonnet", effort: "medium" },
-  usage: { input_tokens: 1234, output_tokens: 321, cache_read_tokens: 1000, cache_write_tokens: null }, error: null, siblings: [id], from: null, ...extra,
+  usage: { input_tokens: 1234, output_tokens: 321, cache_read_tokens: 1000, cache_write_tokens: null }, error: null, source: "subscription", siblings: [id], from: null, ...extra,
 });
 
 export const ANSWER_TEXT = [
@@ -118,7 +118,7 @@ export const task = (extra: Partial<Task> = {}): Task => ({
 });
 
 export const agentMessage = (id: string, parent: string | null, text: string, from: Partial<AgentRef> = {}): Message => ({
-  id, parent_id: parent, role: "agent", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, siblings: [id],
+  id, parent_id: parent, role: "agent", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, source: null, siblings: [id],
   from: { address: "agent:sabina", name: "Sabina", engine: "claude", kind: "reply", status: null, ...from },
 });
 export const action = (extra: Partial<Action> = {}): Action => ({
@@ -167,6 +167,7 @@ export interface ChatServer {
   known: string[];
   imported: ImportedConversation[];
   timeZone: string | null;
+  credit: Pick<ChatModule, "credit" | "credit_state" | "credit_renews_at">;
   /** What deciding a card ends in; `failed` for a card the server could not carry out. */
   outcome: "done" | "failed";
   /** Refuses the next handover with this code and message. */
@@ -193,6 +194,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     known: [],
     imported: [],
     timeZone: SETTINGS.time_zone,
+    credit: { credit: false, credit_state: "none", credit_renews_at: null },
     documents: Object.fromEntries((initial.documents ?? []).map((doc) => [doc.id, { doc: structuredClone(doc), contents: doc.versions.map((v) => (v.version === doc.version ? doc.content : `${doc.content}\n(version ${v.version})`)) }])),
     streams: [],
     leave: () => { waiting.length = 0; },
@@ -236,7 +238,10 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     try { body = request.postDataJSON(); } catch { body = undefined; }
     if (method !== "GET") server.calls.push({ method, path, body });
     if (path === "/status") return ok(server.status);
-    if (path === "/module") return ok({ enabled: true, voice: method === "PUT" ? body.voice : server.status.voice.state !== "off" });
+    if (path === "/module") {
+      if (body?.credit !== undefined) server.credit.credit = body.credit;
+      return ok({ enabled: true, voice: body?.voice ?? server.status.voice.state !== "off", ...server.credit });
+    }
     if (path === "/voice/prepare") {
       server.status = { ...server.status, voice: { ...server.status.voice, state: "downloading", done: server.status.voice.bytes / 4, error: null } };
       return ok(server.status.voice);

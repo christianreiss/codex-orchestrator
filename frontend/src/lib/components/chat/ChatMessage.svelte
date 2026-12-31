@@ -231,6 +231,7 @@
                 <dt class="text-muted-foreground">Model</dt><dd class="break-words">{model}</dd>
                 {#if message.selection.effort}<dt class="text-muted-foreground">Effort</dt><dd>{message.selection.effort}</dd>{/if}
               {/if}
+              {#if message.source}<dt class="text-muted-foreground">Paid by</dt><dd>{message.source === "credit" ? "API credit" : "Subscription"}</dd>{/if}
               <dt class="text-muted-foreground">Time</dt><dd>{formatDateTime(message.created_at)}</dd>
               <dt class="text-muted-foreground">Tokens in</dt><dd class="tabular-nums">{count(message.usage?.input_tokens ?? null)}</dd>
               <dt class="text-muted-foreground">Tokens out</dt><dd class="tabular-nums">{count(message.usage?.output_tokens ?? null)}</dd>

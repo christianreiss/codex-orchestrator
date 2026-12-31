@@ -50,6 +50,8 @@ class TurnRequest(BaseModel):
     model: str = Field(pattern=_TOKEN)
     effort: Optional[str] = Field(default=None, pattern=_TOKEN)
     auth_json: dict
+    #: What the CLI calls instead of the provider, with the key in `auth_json`: the API credit.
+    provider_url: Optional[str] = Field(default=None, pattern=r"^https?://", max_length=2000)
     system: str = Field(max_length=2_000_000)
     conversation: str = Field(pattern=_UUID)
     resume: Optional[str] = Field(default=None, pattern=_UUID)
@@ -78,6 +80,8 @@ class PreparedTurn:
         adapters = chat_engines.adapters()
         self.adapter = adapters[payload.engine]
         if payload.resume and (payload.history or payload.history_attachments):
+            raise Refused(400, "invalid_request")
+        if payload.provider_url and not self.adapter.capabilities.get("provider_url"):
             raise Refused(400, "invalid_request")
         if payload.mcp and not all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) for name in payload.mcp.tools):
             raise Refused(400, "invalid_request")
@@ -110,7 +114,7 @@ class PreparedTurn:
             if waiting := chat_warm.take(payload):
                 env, home, work, proxy, cli = waiting.env, waiting.home, waiting.work, waiting.proxy, waiting.cli
             else:
-                env, home = self.adapter.prepare(payload.auth_json)
+                env, home = chat_engines.prepare(self.adapter, payload)
                 work = os.path.join(home, "work")
                 os.makedirs(work, mode=0o700)
             prompt, documents = self._prompt(), self.documents

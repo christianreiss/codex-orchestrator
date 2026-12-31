@@ -33,6 +33,8 @@ export interface EngineCapabilities {
   web_search: boolean;
   thinking: boolean;
   efforts: boolean;
+  /** Can answer through this API instead of the provider (`credit.ts`); absent on an older runner. */
+  provider_url?: boolean;
 }
 export interface TurnAttachment {
   kind: 'image' | 'document';
@@ -45,6 +47,8 @@ export interface TurnRequest {
   model: string;
   effort: string | null;
   auth_json: unknown;
+  /** What the CLI calls instead of the provider. */
+  provider_url?: string;
   system: string;
   conversation: string;
   resume: string | null;

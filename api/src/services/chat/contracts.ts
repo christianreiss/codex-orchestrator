@@ -135,12 +135,15 @@ export interface TurnError {
   code: string;
   message: string;
 }
+export type AnswerPayer = 'credit' | 'subscription';
 /** What `chat_messages.body_enc` holds. */
 export interface MessageBody {
   parts: Part[];
   files: FileRef[];
   usage: Usage | null;
   error: TurnError | null;
+  /** What answered: the monthly API credit or a subscription account. */
+  source?: AnswerPayer;
   /** Addresses of the pages this answer opened and the links they carried (`tools.ts`). */
   links?: string[];
   /** What a running research has gained; gone when it ends (`research.ts`). */
@@ -160,6 +163,8 @@ export interface MessageView {
   selection: ChatSelection | null;
   usage: Usage | null;
   error: TurnError | null;
+  /** What answered; null where nobody noted it, and on a research, which may use both. */
+  source: AnswerPayer | null;
   siblings: string[];
   from: AgentRef | null;
 }
@@ -339,7 +344,7 @@ export const handoverSchema = z
   .refine(({ to, start }) => !to !== !start, 'Either an agent or a host');
 export type HandoverInput = z.output<typeof handoverSchema>;
 export const decisionSchema = z.object({ approve: z.boolean(), confirm_text: z.string().max(500).optional() }).strict();
-export const moduleSchema = z.object({ enabled: z.boolean(), voice: z.boolean().optional() }).strict();
+export const moduleSchema = z.object({ enabled: z.boolean(), voice: z.boolean().optional(), credit: z.boolean().optional() }).strict();
 export const listSchema = z
   .object({
     archived: z.enum(['0', '1']).default('0'),

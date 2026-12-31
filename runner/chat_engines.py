@@ -65,6 +65,14 @@ def home_parent() -> str:
     return engine_env.RUNNER_HOME_PARENT
 
 
+def prepare(adapter, payload) -> tuple[dict, str]:
+    """The private home of a turn, and the address its CLI calls when that is not the provider."""
+    env, home = adapter.prepare(payload.auth_json)
+    if payload.provider_url:
+        env.update(adapter.provider_env(payload.provider_url))
+    return env, home
+
+
 def adapters() -> dict:
     import chat_claude
     import chat_codex

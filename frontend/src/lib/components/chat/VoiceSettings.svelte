@@ -15,7 +15,7 @@
   let { speech }: { speech: Voice } = $props();
   const qc = useQueryClient();
   const manage = $derived($authStore.can("settings.manage"));
-  const module = createQuery(() => ({ queryKey: ["chat", "module"], queryFn: chatApi.module, enabled: chatUi.memory && manage, retry: false }));
+  const module = createQuery(() => ({ queryKey: chatKeys.module, queryFn: chatApi.module, enabled: chatUi.memory && manage, retry: false }));
   const usable = $derived(speech.state !== "off" && speech.state !== "unreachable");
 
   let prefs = $state(voicePrefs());
@@ -47,7 +47,7 @@
     saving = true;
     failure = "";
     try {
-      await chatApi.setModule(module.data!.enabled, next);
+      await chatApi.setModule({ enabled: module.data!.enabled, voice: next });
       await qc.invalidateQueries({ queryKey: chatKeys.all });
     } catch (cause) {
       failure = `Not saved: ${cause instanceof Error ? cause.message : "the server refused"}`;

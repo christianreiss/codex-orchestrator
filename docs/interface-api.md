@@ -7260,7 +7260,7 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | Endpoint | Contract |
 | --- | --- |
 | `GET /admin/chat/status` | Availability, engines with models and efforts, the caller's default, limits. |
-| `GET /admin/chat/module`, `PUT /admin/chat/module` | `{enabled, voice}`; changing it needs `settings.manage` and stops running answers, or speaking, when off. |
+| `GET /admin/chat/module`, `PUT /admin/chat/module` | `{enabled, voice, credit}` plus, read only, `credit_state` (`none`, `ready`, `paused`, `used_up`) and `credit_renews_at`; changing it needs `settings.manage` and stops running answers, or speaking, when off. `credit` lets the monthly API credit answer before a subscription does ([chat.md](chat.md), "API credit first"). |
 | `POST /admin/chat/voice/prepare` | Downloads the speech models into `chat-voice`, once; `status` shows the progress. |
 | `GET /admin/chat/voice/session` | WebSocket for talking, dictation and reading out; same origin, and a session with `chat.use` for as long as it is open. Protocol in chat.md, "Speaking". |
 | `GET /admin/chat/conversations`, `POST /admin/chat/conversations` | List (`archived`, `query`, `cursor`; 50 a page) and create with a client UUID. |
@@ -7293,6 +7293,7 @@ answers 503 `chat_disabled`. A conversation, message, file or memory of somebody
 | `GET /admin/chat/settings`, `PUT /admin/chat/settings` | `{instructions, memory_enabled, selection}`. |
 | `GET /chat`, `GET /chat/:id` | The short address: 302 to `/admin/chat` and `/admin/chat/:id`. |
 | `POST /internal/chat/mcp` | MCP for the CLI of one running answer. The bearer token of that answer is the only way in and ends with it. Not a console route. |
+| `POST /internal/chat/provider/anthropic/v1/messages`, `POST /internal/chat/provider/anthropic/v1/messages/count_tokens` | The provider of an answer that the API credit pays. `x-api-key` is the token of that answer; the server replaces it with a provider key that has credit left. 401 without a running answer, 404 for any other path, 402 when no credit answers. Not a console route. |
 
 ## Chatty personal product assistant
 

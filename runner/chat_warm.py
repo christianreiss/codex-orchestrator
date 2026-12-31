@@ -57,7 +57,8 @@ async def clear(home: Optional[str], proxy: Optional[McpProxy]) -> None:
 def _key(payload, session: Optional[str]) -> str:
     """Everything a process is started with."""
     return hashlib.sha256(json.dumps([
-        payload.engine, payload.model, payload.effort, payload.auth_json, payload.system, payload.web_search,
+        payload.engine, payload.model, payload.effort, payload.auth_json, payload.provider_url, payload.system,
+        payload.web_search,
         payload.mcp and [payload.mcp.url, payload.mcp.tools], session], sort_keys=True).encode()).hexdigest()
 
 
@@ -91,7 +92,7 @@ async def keep(payload, adapter, session: str, saved: tuple[str, dict], known: d
     """Starts the process for the turn after `payload`. `known` is what the tool server said about itself."""
     home = proxy = None
     try:
-        env, home = adapter.prepare(payload.auth_json)
+        env, home = chat_engines.prepare(adapter, payload)
         work = os.path.join(home, "work")
         os.makedirs(work, mode=0o700)
         if payload.mcp and payload.mcp.tools:

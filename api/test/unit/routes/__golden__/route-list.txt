@@ -1246,6 +1246,8 @@ POST /host/watchdogs/get
 POST /install/:token
 POST /install/v2/:token
 POST /internal/chat/mcp
+POST /internal/chat/provider/anthropic/v1/messages
+POST /internal/chat/provider/anthropic/v1/messages/count_tokens
 POST /kimi/v1/*
 POST /kimi/v1/chat/completions
 POST /kimi/v1/completions

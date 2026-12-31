@@ -12,12 +12,14 @@ import { ApiError, ConflictError, ForbiddenError, ServiceUnavailableError } from
 import { PRODUCT_NAME } from '../../util/product.js';
 import { wsPublisher } from '../../ws/publisher.js';
 import { AdminEventsService } from '../admin-events.js';
+import { createGatewayUpstream } from '../gateway-upstream/index.js';
 import {
   MAX_RUNS,
   TURN_SECONDS,
   filesOf,
   textOf,
   type Action,
+  type AnswerPayer,
   type ChatSelection,
   type FileRef,
   type HandoverInput,
@@ -31,6 +33,7 @@ import { ChatAgents, RENEW_MS, type FoundAgent, type StartHost } from './agents.
 import type { StoredAction } from './actions.js';
 import { ChatFleetAdmin, INTERRUPTED } from './fleet-admin.js';
 import { ChatDocuments } from './documents.js';
+import { ChatCredit, Tried } from './credit.js';
 import { ChatEngines } from './engines.js';
 import { ChatFileBytes, turnBudget } from './files.js';
 import { FleetProjects } from './fleet-store.js';
@@ -56,12 +59,9 @@ import { ChatWorkspace } from './workspace.js';
 const SEEN_MS = 5_000;
 const CHECKPOINT_MS = 10_000;
 const TITLE_MS = 30_000;
-/** Accounts tried before the first word. */
-const MAX_ACCOUNTS = 4;
-/** What another account may still answer. */
-const NEXT_ACCOUNT = new Set(['usage_limit', 'auth_rejected']);
 const MESSAGES: Record<string, string> = {
   usage_limit: 'The usage limit of the account is reached.',
+  credit_used_up: 'The API credit ran out. Retry to continue on the subscription.',
   auth_rejected: 'The provider rejected the account sign-in.',
   model_unavailable: 'This model is not available on the account.',
   timeout: 'The answer took too long.',
@@ -80,6 +80,7 @@ interface Turn {
 export class ChatService {
   readonly store: ChatStore;
   readonly runner: ChatRunner;
+  readonly credit: ChatCredit;
   readonly engines: ChatEngines;
   readonly bytes: ChatFileBytes;
   readonly agents: ChatAgents;
@@ -115,7 +116,9 @@ export class ChatService {
   ) {
     this.store = new ChatStore(ctx.db, ctx.keyring);
     this.runner = new ChatRunner(ctx.env, request);
-    this.engines = new ChatEngines(ctx, this.runner);
+    // Cooldowns of its own: what a key refused an app says little about the next answer here.
+    this.credit = new ChatCredit(ctx.env, createGatewayUpstream(ctx, { log }), this.runner, () => this.store.owner.state.snapshot(), (snapshot) => this.store.enabled(snapshot));
+    this.engines = new ChatEngines(ctx, this.runner, this.credit);
     const fleet = new FleetProjects(ctx.db, this.store.owner);
     this.bytes = new ChatFileBytes(ctx.env.DATA_ROOT, fleet);
     this.agents = new ChatAgents(ctx, this.store);
@@ -179,6 +182,7 @@ export class ChatService {
     await this.worker?.close();
     for (const { controller } of this.active.values()) controller.abort();
     await Promise.all([...this.active.values()].map((entry) => entry.done));
+    await this.credit.close();
     for (const timer of this.unconfirmed.values()) clearTimeout(timer);
     this.unconfirmed.clear();
   }
@@ -406,7 +410,7 @@ export class ChatService {
     const signal = AbortSignal.any([stopped, AbortSignal.timeout((research ? RESEARCH_SECONDS : TURN_SECONDS + 30) * 1000)]);
     let session: ToolSession | undefined, progress: ResearchState | null = saved;
     const body = (error: TurnError | null = null): MessageBody => ({
-      parts: live.parts, files: [], usage: live.usage, error, ...(session?.foreign ? { links: [...session.links].slice(0, 2000) } : {}),
+      parts: live.parts, files: [], usage: live.usage, error, ...(source ? { source } : {}), ...(session?.foreign ? { links: [...session.links].slice(0, 2000) } : {}),
       ...(progress ? { research: progress } : {}),
     });
     let written = 0;
@@ -417,7 +421,7 @@ export class ChatService {
       void this.store.checkpoint(run, body()).catch((error) => this.log.warn({ err: error, run: run.id }, 'chat checkpoint failed'));
     }, CHECKPOINT_MS);
     checkpoint.unref();
-    let turn: Turn, accountId: number | null = null;
+    let turn: Turn, accountId: number | null = null, source: AnswerPayer | undefined;
     const { messages } = loaded;
     try {
       session = this.toolSession(run, messages, live, signal);
@@ -428,7 +432,7 @@ export class ChatService {
         });
         turn = { error: null, nativeSession: null };
         progress = null;
-      } else ({ turn, accountId } = await this.answer(run, messages, loaded.accountId, session, live, signal));
+      } else ({ turn, accountId, source } = await this.answer(run, messages, loaded.accountId, session, live, signal));
     } catch (error) {
       if (!signal.aborted) this.log.warn({ err: error, run: run.id }, 'chat turn failed');
       turn = { error: turnError(error), nativeSession: null };
@@ -550,35 +554,33 @@ export class ChatService {
     };
     let resume = previous?.engine === selection.engine && previous.status === 'complete' ? previous.nativeSession : null;
     let history: Pick<TurnRequest, 'history' | 'history_attachments'> | undefined;
-    const refused: number[] = [];
+    const tried = new Tried();
     for (;;) {
       signal.throwIfAborted();
-      const lease = await this.engines.lease(selection, lastAccount, refused);
+      const source = await this.engines.source(selection, lastAccount, tried, voice ? run.conversationId : undefined);
       const access = this.tools.open(session);
       let turn: Turn;
       try {
         if (!resume) history ??= await this.history(run, selection, earlier, own.attachments, cards, signal);
         turn = await this.follow(
-          { ...request, auth_json: lease.auth, resume, ...(resume ? { history: '', history_attachments: [] } : history!), mcp: { url: this.ctx.env.CHAT_TOOLS_URL, token: access.token, tools: access.names } },
+          { ...request, auth_json: source.auth, ...(source.providerUrl ? { provider_url: source.providerUrl } : {}), resume, ...(resume ? { history: '', history_attachments: [] } : history!), mcp: { url: this.ctx.env.CHAT_TOOLS_URL, token: access.token, tools: access.names } },
           session, live, signal,
         );
       } finally {
         access.close();
-        await lease.release();
+        await source.release();
       }
-      const accountId = lease.accountId;
+      const answered = { accountId: source.accountId, source: source.providerUrl ? ('credit' as const) : ('subscription' as const) };
+      const usedUp = turn.error && source.refused() === 'credit_used_up' ? { ...turn, error: { code: 'credit_used_up', message: MESSAGES.credit_used_up! } } : turn;
       // A second attempt would ask the agents, prepare the cards and make the files again.
-      if (!turn.error || live.wroteText || session.asked || session.cards || session.programs) return { turn, accountId };
-      if (resume && ['session_missing', 'invalid_input', 'provider_error'].includes(turn.error.code)) {
+      if (!turn.error || live.wroteText || session.asked || session.cards || session.programs) return { turn: usedUp, ...answered };
+      if (resume && !source.refused() && ['session_missing', 'invalid_input', 'provider_error'].includes(turn.error.code)) {
         // The transcript is a shortcut. Without it the turn starts from the history in Iris.
         resume = null;
         continue;
       }
-      if (NEXT_ACCOUNT.has(turn.error.code) && accountId !== null && refused.length + 1 < MAX_ACCOUNTS) {
-        refused.push(accountId);
-        continue;
-      }
-      return { turn, accountId };
+      if (tried.next(source, turn.error)) continue;
+      return { turn, ...answered };
     }
   }
 

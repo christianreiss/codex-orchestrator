@@ -51,6 +51,7 @@ ANSWER = "banana"
 PIECES = ("ban", "ana")  # the stand-in streams its answer in two deltas
 HIT = {"url": "https://hit.example", "title": "hit"}
 requests: list[dict] = []
+keys: list[tuple] = []  # (path, x-api-key, authorization) of every POST
 calls: list[tuple[str, dict]] = []
 searches: list[dict] = []
 client_configs: list[str] = []  # what Kimi asks Moonshot to configure it with
@@ -59,6 +60,7 @@ thinking: list[bool] = []  # non-empty: every streamed answer starts with visibl
 failures: list[int] = []  # non-empty: every completion request gets this status
 on_request: list = []  # called while a CLI waits for the provider
 ERRORS = {401: ("authentication_error", "invalid_api_key", "Incorrect API key"),
+          402: ("billing_error", "credit_used_up", "The monthly credit is used up"),
           404: ("not_found_error", "model_not_found", "The model does not exist"),
           429: ("rate_limit_error", "usage_limit_reached", "You've hit your usage limit."),
           500: ("api_error", "server_error", "upstream failed")}
@@ -197,6 +199,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("content-length") or 0))
         kind = self.path.split("?")[0].rsplit("/", 1)[-1]
+        keys.append((self.path.split("?")[0], self.headers.get("x-api-key"), self.headers.get("authorization")))
         for seen in on_request:
             seen()
         if kind == "search":

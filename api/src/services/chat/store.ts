@@ -301,6 +301,7 @@ export class ChatStore {
       selection: isEngine(row.engine) && row.model ? { engine: row.engine, model: row.model, effort: row.effort } : null,
       usage: row.body.usage,
       error: row.body.error,
+      source: row.body.source ?? null,
       siblings: [...nodes.values()].filter((node) => node.parentId === row.parentId).sort(byAge).map((node) => node.id),
       from: row.body.from ?? null,
     };

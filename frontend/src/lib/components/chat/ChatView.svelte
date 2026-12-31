@@ -457,7 +457,7 @@
   async function turnOn() {
     turning = true;
     turnFailed = "";
-    try { await chatApi.setModule(true); await qc.invalidateQueries({ queryKey: chatKeys.all }); }
+    try { await chatApi.setModule({ enabled: true }); await qc.invalidateQueries({ queryKey: chatKeys.all }); }
     catch (cause) { turnFailed = `Not saved: ${words(cause)}`; }
     turning = false;
   }

@@ -317,6 +317,38 @@ test("voice and speed stay in this browser, and an admin switches speaking", asy
   await expect.poll(() => server.calls.find((c) => c.path === "/module")?.body).toEqual({ enabled: true, voice: false });
 });
 
+test("an admin lets the API credit answer first, and an answer says what paid for it", async ({ page }) => {
+  const { server } = await serve(page);
+  server.credit = { credit: false, credit_state: "ready", credit_renews_at: null };
+  server.details[CHAT_ID]!.messages.at(-1)!.source = "credit";
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await page.getByRole("button", { name: /details/i }).last().click();
+  await expect(page.getByText("Paid by")).toBeVisible();
+  await expect(page.getByText("API credit", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Chat settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Chat settings" }), credit = sheet.getByRole("switch", { name: "Use API credit first" });
+  await expect(sheet).toContainText("The monthly credit of your Anthropic keys is not used here.");
+  await page.route("**/admin/chat/module", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", code: "x", message: "busy" }) }) : route.fallback()), { times: 1 });
+  await credit.click();
+  await expect(sheet.getByRole("alert")).toContainText("Not saved: ");
+  await expect(credit).not.toBeChecked();
+  server.credit = { credit: false, credit_state: "used_up", credit_renews_at: "2027-01-20T00:00:00.000Z" };
+  await sheet.getByRole("button", { name: "Try again" }).click();
+  await expect(credit).toBeChecked();
+  expect(server.calls.filter((c) => c.path === "/module").at(-1)!.body).toEqual({ enabled: true, credit: true });
+  await expect(sheet).toContainText("The credit is used up and renews on 20 Jan. Until then the subscription answers.");
+  await credit.scrollIntoViewIfNeeded();
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  if (process.env.CREDIT_SHOTS)
+    for (const [name, scheme, width] of [["light", "light", 1280], ["dark", "dark", 1280], ["phone", "dark", 390]] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 844 });
+      await credit.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${process.env.CREDIT_SHOTS}/${name}.png` });
+    }
+});
+
 test("a recording says that its words are being written down", async ({ page }) => {
   await serve(page);
   let release!: () => void;

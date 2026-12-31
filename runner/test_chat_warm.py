@@ -42,6 +42,7 @@ say(type="result", subtype="success", session_id=session, usage={{}})
 class Adapter:
     capabilities = chat_claude.capabilities
     start, run = staticmethod(chat_claude.start), staticmethod(chat_claude.run)
+    provider_env = staticmethod(chat_claude.provider_env)
 
     def __init__(self, root):
         self.root, self.homes = root, []
@@ -112,7 +113,8 @@ class WarmTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_another_turn_starts_its_own(self):
         for change in ({"auth_json": {"token": "b"}}, {"system": "other"}, {"model": "n"}, {"effort": "low"},
-                       {"web_search": True}, {"resume": None, "history": "words"}):
+                       {"web_search": True}, {"provider_url": "http://api:8080/x"},
+                       {"resume": None, "history": "words"}):
             with self.subTest(change=change):
                 await self.turn()
                 homes = len(self.adapter.homes)

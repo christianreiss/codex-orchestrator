@@ -1,10 +1,12 @@
 /** Iris Chat, docs/chat.md "Console API", for the console and, as listed in routes/companion/chat.ts, for the app. Everything is scoped to the caller. */
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import type { RouteContext } from '../../index.js';
 import { ApiError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError, UnauthorizedError, ValidationError } from '../../../http/errors.js';
+import { installRawBodyPassthrough } from '../../../http/gateway-dispatch.js';
+import { createGatewayLifecycle } from '../../../http/gateway-lifecycle.js';
 import { ok, raw } from '../../../http/reply.js';
 import { AdminEventsService } from '../../../services/admin-events.js';
 import {
@@ -35,6 +37,7 @@ import {
   TEXT_CHARS,
   VOICE_ENABLED_FLAG,
 } from '../../../services/chat/contracts.js';
+import { CHAT_CREDIT_FLAG } from '../../../services/chat/credit.js';
 import { fileName, IMAGE_TYPES, kindOf, newestByName, PDF_TYPE, TEXT_TYPE } from '../../../services/chat/files.js';
 import type { LiveEvent } from '../../../services/chat/live.js';
 import { ChatService } from '../../../services/chat/service.js';
@@ -98,14 +101,16 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   });
   const switches = async () => {
     const settings = new SettingsService(ctx.db);
-    return ok({ enabled: await settings.getFlag(CHAT_ENABLED_FLAG, true), voice: await settings.getFlag(VOICE_ENABLED_FLAG, true) });
+    const { state, renewsAt } = await chat.credit.credit();
+    return ok({ enabled: await settings.getFlag(CHAT_ENABLED_FLAG, true), voice: await settings.getFlag(VOICE_ENABLED_FLAG, true), credit: chat.credit.enabled(), credit_state: state, credit_renews_at: renewsAt });
   };
   app.get('/admin/chat/module', { preHandler: app.requireAdmin }, switches);
   app.put('/admin/chat/module', { preHandler: app.requireAdmin }, async (req) => {
-    const { enabled, voice } = parse(moduleSchema, req.body), settings = new SettingsService(ctx.db);
+    const { enabled, voice, credit } = parse(moduleSchema, req.body), settings = new SettingsService(ctx.db);
     await settings.set(CHAT_ENABLED_FLAG, enabled ? '1' : '0');
     if (voice !== undefined) await settings.set(VOICE_ENABLED_FLAG, voice ? '1' : '0');
-    await new AdminEventsService(ctx.db).record({ type: 'chat.module', payload: { user_id: user(req), enabled, ...(voice === undefined ? {} : { voice }) } });
+    if (credit !== undefined) await settings.set(CHAT_CREDIT_FLAG, credit ? '1' : '0');
+    await new AdminEventsService(ctx.db).record({ type: 'chat.module', payload: { user_id: user(req), enabled, ...(voice === undefined ? {} : { voice }), ...(credit === undefined ? {} : { credit }) } });
     return switches();
   });
 
@@ -479,5 +484,17 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     const answer = await answerMcp(chat.tools, session, req.body);
     // Bare JSON-RPC: an MCP client drops a message that carries the envelope's fields.
     return answer === null ? raw(reply).code(202).send() : raw(reply).header('content-type', 'application/json').send(answer);
+  });
+
+  // The provider of an answer that the API credit pays (credit.ts). The CLI's body passes unread.
+  await app.register(async (app) => {
+    installRawBodyPassthrough(app);
+    const run = createGatewayLifecycle(app);
+    const forward = async (req: FastifyRequest, reply: FastifyReply) => {
+      await run(reply, (signal) => chat.credit.forward(req, reply, signal));
+      return reply;
+    };
+    app.post('/internal/chat/provider/anthropic/v1/messages', forward);
+    app.post('/internal/chat/provider/anthropic/v1/messages/count_tokens', forward);
   });
 }

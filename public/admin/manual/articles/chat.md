@@ -3,7 +3,7 @@ title: Chat
 section: Work
 order: 170
 summary: Iris Chat, a general assistant with its own conversations and memory: asking, speaking, files, projects, scheduled tasks, notifications and what it remembers.
-sources: frontend/src/lib/components/chat/HandOver.svelte, api/src/services/chat/handover.ts, frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ProjectSharing.svelte, frontend/src/lib/components/chat/SaveToProject.svelte, api/src/services/chat/project-connection.ts, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js, frontend/src/lib/components/chat/TalkView.svelte, frontend/src/lib/components/chat/VoiceSetup.svelte, frontend/src/lib/components/chat/VoiceSettings.svelte, frontend/src/lib/components/chat/voice.svelte.ts, frontend/src/lib/chat/voice.ts, frontend/static/chat-voice-worklet.js, api/src/services/chat/talk.ts
+sources: frontend/src/lib/components/chat/HandOver.svelte, api/src/services/chat/handover.ts, frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, frontend/src/lib/components/chat/CreditSetting.svelte, api/src/services/chat/credit.ts, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ProjectSharing.svelte, frontend/src/lib/components/chat/SaveToProject.svelte, api/src/services/chat/project-connection.ts, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js, frontend/src/lib/components/chat/TalkView.svelte, frontend/src/lib/components/chat/VoiceSetup.svelte, frontend/src/lib/components/chat/VoiceSettings.svelte, frontend/src/lib/components/chat/voice.svelte.ts, frontend/src/lib/chat/voice.ts, frontend/static/chat-voice-worklet.js, api/src/services/chat/talk.ts
 ---
 
 **Iris Chat** is a general assistant beside the console. It answers on the
@@ -56,10 +56,24 @@ admins find the switch **Speaking** there.
 
 "Thought about it" and searches are folded to one line each; select one to open
 it. Under an answer you can copy it, retry it (also with another model) or look
-at its details, among them the tokens it took.
+at its details, among them the tokens it took and whether the API credit or a
+subscription paid.
 
 **Edit** on your own message sends a changed question. The old one stays: the
 arrows with `2 / 2` switch between the versions.
+
+## API credit first
+
+Your Anthropic keys may come with a monthly credit that lapses at the end of its
+month. Owners and admins can let the chat use it up: **Chat settings → Use API
+credit first**. The line below says whether credit is there or when it renews.
+
+Then Claude's answers, talks, research, scheduled tasks and titles use the credit
+first. When it is used up, the subscription answers, without a word about it.
+Only if it ends in the middle of an answer do you see a note; the text stays and
+**Retry** continues on the subscription. Keys without a credit are never used.
+The credit counts for Claude only, and your apps' API keys are not affected.
+It is entered under **API keys → Provider keys**; see [API keys](shortcuts-api).
 
 ## Asking agents
 

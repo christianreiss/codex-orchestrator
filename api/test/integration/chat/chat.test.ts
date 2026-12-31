@@ -26,6 +26,7 @@ import { FleetProjects } from '../../../src/services/chat/fleet-store.js';
 import { HostProjectsService } from '../../../src/services/host-projects.js';
 import { projectTools } from '../../../src/services/mcp-tools/projects.js';
 import { ProjectsService } from '../../../src/services/projects.js';
+import { createGatewayUpstream } from '../../../src/services/gateway-upstream/index.js';
 import { SettingsService } from '../../../src/services/settings.js';
 import type { Action, ConversationView, DocumentRef, DocumentView, FileRef, MessageView, ProjectFile, ProjectView } from '../../../src/services/chat/contracts.js';
 import type { TurnRequest } from '../../../src/services/chat/runner.js';
@@ -59,7 +60,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       return new Response(null, { status: pushStatus });
     }
     if (url.pathname === '/capabilities')
-      return Response.json({ protocol: 1, engines: { claude: { available: true, images: true, documents: 'native', web_search: true, thinking: true, efforts: true } } });
+      return Response.json({ protocol: 1, engines: { claude: { available: true, images: true, documents: 'native', web_search: true, thinking: true, efforts: true, provider_url: true } } });
     if (url.pathname === '/fetch') return Response.json({ url: 'https://a.example/x', title: 'X', text: 'This is page text that is long enough.', truncated: false });
     const turn = JSON.parse(String(init.body)) as Turn;
     if (turn.system.startsWith('You name')) return ndjson((async function* () { yield { type: 'text', text: '"Ein Name."' }; yield { type: 'done', session: null, finish_reason: 'stop' }; })());
@@ -98,7 +99,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       (req as unknown as { admin: unknown }).admin = { user: { id: acting }, session: { id: session.id } };
     });
     vi.stubGlobal('fetch', runner);
-    await registerAdminChatRoutes(app, { db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root, CHAT_SANDBOX_SOCKET: join(root, 'sandbox.sock'), CHAT_VOICE_SOCKET: join(root, 'voice.sock'), CHAT_RUNNER_URL: 'http://runner', AUTH_RUNNER_SHARED_SECRET: 's' }, keyring: testKeyring() } as never);
+    await registerAdminChatRoutes(app, { db: owner.db, env: { ...loadTestEnv(), DATA_ROOT: root, CHAT_SANDBOX_SOCKET: join(root, 'sandbox.sock'), CHAT_VOICE_SOCKET: join(root, 'voice.sock'), CHAT_RUNNER_URL: 'http://runner', AUTH_RUNNER_SHARED_SECRET: 's', GATEWAY_UPSTREAM_PRIVATE_HOSTS: '127.0.0.1' }, keyring: testKeyring() } as never);
     await app.ready();
   }
   const call = async (method: string, url: string, body?: unknown) => {
@@ -388,6 +389,129 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
     expect(await db.select().from(chatMessages).where(eq(chatMessages.conversationId, id))).toEqual([]);
     expect(await db.select().from(chatConversations).where(eq(chatConversations.id, id))).toEqual([]);
     expect(forgotten).toContain(id);
+  });
+
+  describe('the monthly API credit', () => {
+    const upstream = () => createGatewayUpstream({ db: owner.db, keyring: testKeyring(), env: { GATEWAY_UPSTREAM_PRIVATE_HOSTS: '127.0.0.1' } });
+    const ran = '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}';
+    let provider: Server, base: string, asked: Array<{ url: string; key: unknown; bearer: unknown; body: string }>, answers: Array<[number, string]>, keyId: number, paidId: number;
+    const good: [number, string] = [200, JSON.stringify({ model: 'claude-sonnet-5-6', usage: { input_tokens: 1000, output_tokens: 100 } })];
+
+    beforeAll(async () => {
+      provider = createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          asked.push({ url: req.url!, key: req.headers['x-api-key'], bearer: req.headers.authorization, body: Buffer.concat(chunks).toString() });
+          const [status, body] = answers.shift() ?? good;
+          res.writeHead(status, { 'content-type': 'application/json' }).end(body);
+        });
+      });
+      await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
+      base = `http://127.0.0.1:${(provider.address() as { port: number }).port}/v1`;
+    });
+    beforeEach(async () => {
+      asked = [];
+      answers = [];
+      const { keys } = upstream();
+      paidId = (await keys.create({ provider: 'anthropic', label: 'paid', key: `sk-ant-api03-${randomUUID()}`, base_url: base })).id;
+      keyId = (await keys.create({ provider: 'anthropic', label: 'credit', key: `sk-ant-api03-credit-${randomUUID()}`, base_url: base, credit_cents: 20_000, credit_reset_day: 1 })).id;
+      expect((await call('PUT', '/module', { enabled: true, credit: true })).data).toMatchObject({ credit: true, credit_state: 'ready', credit_renews_at: null });
+      // A chat answers whatever the public surface does.
+      await new SettingsService(owner.db).set('claude_api_disabled', '1');
+    });
+    afterEach(async () => {
+      await new SettingsService(owner.db).set('claude_api_disabled', '0');
+      await call('PUT', '/module', { enabled: true, credit: false });
+      for (const id of [keyId, paidId]) await upstream().keys.delete(id);
+    });
+    afterAll(async () => {
+      await new Promise((resolve) => provider.close(resolve));
+      await db.delete(versions).where(inArray(versions.name, ['chat_credit_first', 'claude_api_disabled']));
+    });
+
+    const provide = (turn: Turn, path = '/v1/messages?beta=true', key = (turn.auth_json as { api_key: string }).api_key) =>
+      app.inject({ method: 'POST', url: `${new URL(turn.provider_url!).pathname}${path}`, headers: { 'x-api-key': key, 'content-type': 'application/json' }, payload: '{"model": "claude-sonnet-5-6",  "messages": []}' });
+    /** The turns that answer; a title is written afterwards, on the credit too. */
+    const answering = () => turns.filter((turn) => turn.mcp);
+    /** The CLI of a turn: asks the provider first when the credit pays, and fails the way Claude Code does. */
+    const cli = (requests = 1, between: () => Promise<unknown> = async () => {}): Reply => async function* (turn, signal) {
+      if (turn.provider_url && turn.mcp)
+        for (let n = 0; n < requests; n++) {
+          if (n) {
+            yield { type: 'text', text: 'halb' };
+            await between();
+          }
+          const { statusCode } = await provide(turn);
+          if (statusCode !== 200) return yield { type: 'error', code: statusCode === 404 ? 'model_unavailable' : 'provider_error', message: '' };
+        }
+      yield* says('da')(turn, signal) as AsyncIterable<unknown>;
+    };
+
+    it('answers first, is metered, and never shows its key', async () => {
+      let late: Turn;
+      reply = async function* (turn, signal) {
+        late = turn;
+        expect((await provide(turn, '/v1/messages', 'wrong')).statusCode).toBe(401);
+        expect((await provide(turn, '/v1/models')).statusCode).toBe(404);
+        expect((await provide(turn, '/v1/messages/../files')).statusCode).toBeGreaterThanOrEqual(400);
+        yield* cli()(turn, signal) as AsyncIterable<unknown>;
+      };
+      const answer = await ask(await start(), 'Hallo');
+      expect(answer).toMatchObject({ status: 'complete', source: 'credit' });
+      expect(asked).toEqual([{ url: '/v1/messages?beta=true', key: expect.stringMatching(/^sk-ant-api03-credit-/), bearer: undefined, body: '{"model": "claude-sonnet-5-6",  "messages": []}' }]);
+      expect(JSON.stringify(turns)).not.toContain('sk-ant-');
+      expect(new URL(turns[0]!.provider_url!).origin).toBe('http://api:8080');
+      await vi.waitFor(async () => expect((await upstream().keys.list()).find((key) => key.id === keyId)!.credit!.spentMicros).toBe(3000));
+      // The token ends with its answer.
+      expect((await provide(late!)).statusCode).toBe(401);
+      expect(asked).toHaveLength(1);
+    });
+
+    it('hands over to the subscription before the first word, whatever stands in the way', async () => {
+      for (const [status, body] of [[400, ran], [429, '{}'], [401, '{}'], [404, '{}']] as const) {
+        const { keys } = upstream();
+        await keys.setCreditSpent(keyId, { remaining_cents: 10_000 });
+        turns.length = leases.length = asked.length = 0;
+        answers = [[status, body]];
+        // A fresh door: the cooldown of the round before is not what this one is about.
+        await app.close();
+        await build();
+        reply = cli();
+        const answer = await ask(await start(), 'Hallo');
+        expect(answer, String(status)).toMatchObject({ status: 'complete', source: 'subscription' });
+        expect(answering().map((turn) => !!turn.provider_url), String(status)).toEqual([true, false]);
+        expect(leases[0]).toEqual({ prefer: null, exclude: [] });
+        // Never the key without a credit; a rejected one is looked up again, which is free.
+        expect(asked.filter((one) => one.url !== '/v1/models').map((one) => String(one.key).slice(0, 20)), String(status)).toEqual(['sk-ant-api03-credit-']);
+      }
+    });
+
+    it('is not even asked once it is used up', async () => {
+      await upstream().keys.setCreditSpent(keyId, { remaining_cents: 0 });
+      reply = cli();
+      expect(await ask(await start(), 'Hallo')).toMatchObject({ status: 'complete', source: 'subscription' });
+      expect(answering().map((turn) => turn.provider_url)).toEqual([undefined]);
+      expect((await call('GET', '/module')).data).toMatchObject({ credit: true, credit_state: 'used_up', credit_renews_at: expect.stringMatching(/^20\d\d-\d\d-01T00:00:00/) });
+    });
+
+    it('says so when it ends in the middle of an answer', async () => {
+      answers = [good, [400, ran]];
+      reply = cli(2);
+      const answer = await ask(await start(), 'Hallo');
+      expect(answer).toMatchObject({ status: 'failed', source: 'credit', error: { code: 'credit_used_up' } });
+      expect(text(answer)).toBe('halb');
+      expect(answering()).toHaveLength(1);
+    });
+
+    it('serves only Claude, and only while it is switched on', async () => {
+      reply = cli();
+      await ask(await start(), 'Hallo', null, { selection: { ...selection, engine: 'codex', model: 'gpt' } });
+      await call('PUT', '/module', { enabled: true, credit: false });
+      await ask(await start(), 'Hallo');
+      expect(answering().map((turn) => turn.provider_url)).toEqual([undefined, undefined]);
+      expect(asked).toEqual([]);
+    });
   });
 
   describe('research', () => {
@@ -1588,7 +1712,7 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       await call('PUT', '/module', { enabled: true, voice: false });
       expect(await talk.closed).toEqual({ code: 4003, reason: 'voice_off' });
       expect((await call('GET', '/status')).data.voice.state).toBe('off');
-      expect((await call('PUT', '/module', { enabled: true, voice: true })).data).toEqual({ enabled: true, voice: true });
+      expect((await call('PUT', '/module', { enabled: true, voice: true })).data).toEqual({ enabled: true, voice: true, credit: false, credit_state: 'none', credit_renews_at: null });
     });
 
     it('writes a recording down and keeps only the words', async () => {

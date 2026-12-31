@@ -30,6 +30,8 @@ an owner; another user's id answers 404.
 - A turn runs next to a leased account credential, so the CLI gets **no shell, no
   file tool and no subagent**. It has the engine's own web search and one MCP
   server, Iris. `runner/probe_no_tools.py` proves this with the pinned CLIs.
+- An answer paid by the API credit gets no provider key either: its CLI calls the API with a
+  token that is good for that one answer, and the key is added on the server ("Accounts").
 - Anything the model reads from the web is data. `open_page` opens only addresses
   that the user wrote, a search in this conversation returned or a page opened here
   linked to, and only public ones (`runner/network_policy.py`). A model that was
@@ -422,18 +424,19 @@ Chatty's own switch in Settings.
   "engines": {
     "claude": { "available": true, "version": "2.1.358", "images": true,
                 "documents": "native", "web_search": true, "thinking": true,
-                "efforts": true } } }
+                "efforts": true, "provider_url": true } } }
 ```
 
 `documents` is `native` (the provider reads the PDF) or `text` (the runner
-extracts the text).
+extracts the text). `provider_url` says that a turn may bring the field of that name;
+only Claude has it, and a runner that does not name it never gets the field.
 
 ### `POST /turn`
 
 ```json
 { "protocol": 1,
   "engine": "codex|claude|grok|kimi", "model": "…", "effort": "low|null",
-  "auth_json": { },
+  "auth_json": { }, "provider_url": "http://api:8080/internal/chat/provider/anthropic",
   "system": "instructions",
   "conversation": "<uuid>", "resume": "<uuid>|null",
   "history": "earlier turns as text, or empty",
@@ -455,7 +458,8 @@ start (`resume` null) with the earlier turns in `history` and their files in
 the session, or it belongs to another engine, it answers 409 `session_missing`;
 when the CLI cannot load it, the stream ends with `error` `session_missing` before
 any text. The service then repeats the turn as a fresh start, so a lost session
-costs nothing but the prompt cache. `mcp` may be null. Only the tools named in
+costs nothing but the prompt cache. `mcp` may be null. `provider_url` is left out unless the API credit pays; then the CLI calls it
+instead of the provider and `auth_json` is `{"api_key": "<token of the answer>"}`. Only the tools named in
 `mcp.tools` are allowed. `keep_warm` asks for the next turn's process in advance ("Speaking").
 
 The answer is `application/x-ndjson`, one event per line, written as it happens:
@@ -554,7 +558,7 @@ the standard envelope. While the module is off, everything except `status` answe
 | `POST /conversations/:id/seen` | The user has seen it: clears `unread`, and within five seconds of the end of an answer nobody is notified |
 | `POST /voice/prepare` | Downloads the speech models → `Voice` (below) |
 | `GET /voice/session` | WebSocket ("Speaking") |
-| `GET /module`, `PUT /module` `{enabled, voice?}` | The switches; need `settings.manage` to change |
+| `GET /module`, `PUT /module` `{enabled, voice?, credit?}` | The switches; need `settings.manage` to change. Both answer `{enabled, voice, credit, credit_state, credit_renews_at}`; `credit_state` is `none` (no Anthropic key has a monthly credit), `ready`, `paused` (the keys cool down after a refusal) or `used_up` |
 
 `parent_id` is the message the new one follows: the last answer or agent message, or
 null for the first message. **Editing** an earlier question sends the new text with the
@@ -624,6 +628,7 @@ interface Message {
   parts: Part[]; files: FileRef[];
   selection: Selection | null;                 // assistant only
   usage: Usage | null; error: { code: string; message: string } | null;
+  source: 'credit' | 'subscription' | null;    // what paid the answer ("API credit first")
   siblings: string[];                          // ids of all alternatives here, this one included, oldest first
   from: AgentRef | null;                       // agent only
 }
@@ -717,6 +722,31 @@ the one that answered last in this conversation, which keeps the provider's prom
 cache. A usage limit or a rejected sign-in before the first word moves the turn to the
 next account;
 after the first word the answer ends as failed and keeps its text.
+
+### API credit first
+
+With `chat_credit_first` on (default off, "Use API credit first" in the chat settings,
+`settings.manage`), every Claude turn of the chat first uses the monthly credit of the
+Anthropic provider keys: answers, talks, research, tasks, titles and summaries. Chatty, calls
+and the gateway APIs are not touched.
+
+- **What pays.** Only keys with credit left, the one that lapses first in front, exactly as a
+  gateway key that drains the credit (`creditOnly`, `docs/interface-api.md`, "Monthly API
+  credit"). A key without a credit is never asked. The credit is an estimate, so the last
+  running answer can go slightly over it.
+- **The way.** The CLI calls `/internal/chat/provider/anthropic/v1/messages` (or
+  `…/count_tokens`; nothing else passes) with a random token as its API key. The token works
+  only while its answer is written. For a talk the same token is used again for 90 seconds,
+  so the process that waits for the next turn fits. The switch of the public Anthropic API
+  does not matter here; the engine switch and the module switch do.
+- **The change-over.** Used up, rate limited, a rejected key or a model the API does not know:
+  before the first word the subscription answers instead and nobody notices. The server
+  decides this from its own refusal (402, `x-should-retry: false`), not from the CLI's words.
+  Once the provider answered a request of the turn, a rate limit goes to the CLI, which waits.
+  A credit that ends after the first word ends the answer with `credit_used_up`; its text
+  stays and a retry goes to the subscription.
+- **What one sees.** `Message.source` is `credit` or `subscription`; null on older answers and
+  on a research, whose parts may use both. The page shows it under "Details".
 
 ## Engine notes
 
