@@ -66,10 +66,12 @@ arrows with `2 / 2` switch between the versions.
 
 Your Anthropic keys may come with a monthly credit that lapses at the end of its
 month. Owners and admins can let the chat use it up: **Chat settings → Use API
-credit first**. The line below says whether credit is there or when it renews.
+credit first**. Below stand your keys, one per account, with what is used of each
+and when it renews.
 
 Then Claude's answers, talks, research, scheduled tasks and titles use the credit
-first. When it is used up, the subscription answers, without a word about it.
+first, one key after the other. When all are used up, the subscription answers,
+without a word about it.
 Only if it ends in the middle of an answer do you see a note; the text stays and
 **Retry** continues on the subscription. Keys without a credit are never used.
 The credit counts for Claude only, and your apps' API keys are not affected.

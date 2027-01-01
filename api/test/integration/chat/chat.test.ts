@@ -495,6 +495,28 @@ describe.skipIf(!handle)('Iris Chat (isolated MySQL)', () => {
       expect((await call('GET', '/module')).data).toMatchObject({ credit: true, credit_state: 'used_up', credit_renews_at: expect.stringMatching(/^20\d\d-\d\d-01T00:00:00/) });
     });
 
+    it('goes from key to key, in the middle of an answer too, and only then to the subscription', async () => {
+      const { keys } = upstream();
+      const secondId = (await keys.create({ provider: 'anthropic', label: 'second', key: `sk-ant-api03-second-${randomUUID()}`, base_url: base, credit_cents: 20_000, credit_reset_day: 1 })).id;
+      const used = () => asked.splice(0).map((one) => String(one.key).slice(13, 19));
+      try {
+        answers = [good, [400, ran], good];
+        reply = cli(2);
+        expect(await ask(await start(), 'Hallo')).toMatchObject({ status: 'complete', source: 'credit' });
+        expect(used()).toEqual(['credit', 'credit', 'second']);
+        expect((await call('GET', '/module')).data).toMatchObject({ credit_state: 'ready', credit_renews_at: null });
+        reply = cli();
+        expect(await ask(await start(), 'Hallo')).toMatchObject({ status: 'complete', source: 'credit' });
+        expect(used()).toEqual(['second']);
+        await keys.setCreditSpent(secondId, { remaining_cents: 0 });
+        expect(await ask(await start(), 'Hallo')).toMatchObject({ status: 'complete', source: 'subscription' });
+        expect(used()).toEqual([]);
+        expect((await call('GET', '/module')).data).toMatchObject({ credit_state: 'used_up' });
+      } finally {
+        await keys.delete(secondId);
+      }
+    });
+
     it('says so when it ends in the middle of an answer', async () => {
       answers = [good, [400, ran]];
       reply = cli(2);

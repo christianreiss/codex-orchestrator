@@ -732,7 +732,9 @@ and the gateway APIs are not touched.
 
 - **What pays.** Only keys with credit left, the one that lapses first in front, exactly as a
   gateway key that drains the credit (`creditOnly`, `docs/interface-api.md`, "Monthly API
-  credit"). A key without a credit is never asked. The credit is an estimate, so the last
+  credit"). Every account's key counts: when one is used up, rate limited or rejected, the next
+  one answers the same request, in the middle of an answer too, and the subscription comes only
+  after the last. A key without a credit is never asked. The credit is an estimate, so the last
   running answer can go slightly over it.
 - **The way.** The CLI calls `/internal/chat/provider/anthropic/v1/messages` (or
   `…/count_tokens`; nothing else passes) with a random token as its API key. The token works
@@ -745,8 +747,11 @@ and the gateway APIs are not touched.
   Once the provider answered a request of the turn, a rate limit goes to the CLI, which waits.
   A credit that ends after the first word ends the answer with `credit_used_up`; its text
   stays and a retry goes to the subscription.
-- **What one sees.** `Message.source` is `credit` or `subscription`; null on older answers and
-  on a research, whose parts may use both. The page shows it under "Details".
+- **What one sees.** The chat settings list every usable Anthropic key with a credit, in the
+  order they are asked, with what is used and when it renews (`GET /admin/provider-keys`);
+  `credit_renews_at` is only the first renewal once all are used up. `Message.source` is
+  `credit` or `subscription`; null on older answers and on a research, whose parts may use
+  both. The page shows it under "Details".
 
 ## Engine notes
 
