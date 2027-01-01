@@ -22,13 +22,13 @@ const ERRORS: Record<string, string> = {
   provider_error: "The provider returned an error.",
 };
 
-/** What the switch "Use API credit first" does right now. */
-export function creditText({ credit, credit_state: state, credit_renews_at: renews }: Pick<ChatModule, "credit" | "credit_state" | "credit_renews_at">): string {
+/** What the switch "Use API credit first" does right now; `keys` is how many keys with a credit stand below it. */
+export function creditText({ credit, credit_state: state, credit_renews_at: renews }: Pick<ChatModule, "credit" | "credit_state" | "credit_renews_at">, keys: number): string {
   if (state === "none") return "No Anthropic key has a monthly credit. Set one under Provider keys.";
-  if (state === "used_up") return `The credit is used up${renews ? ` and renews on ${resetDay(renews)}` : ""}. Until then the subscription answers.`;
   if (!credit) return "The subscription answers. The monthly credit of your Anthropic keys is not used here.";
+  if (state === "used_up") return `${keys > 1 ? "All keys are" : "The credit is"} used up. The subscription answers${renews ? ` until ${resetDay(renews)}` : ""}.`;
   if (state === "paused") return "Anthropic is refusing the keys for a moment, so the subscription answers.";
-  return "Claude answers from the monthly credit of your Anthropic keys, then from the subscription.";
+  return keys > 1 ? "Claude uses up these keys one after the other, then the subscription." : "Claude uses up the credit of your key, then the subscription.";
 }
 
 /** What happened to an answer that did not finish, or null. */

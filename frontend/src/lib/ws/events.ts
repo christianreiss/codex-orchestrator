@@ -358,7 +358,7 @@ export const DEFAULT_INVALIDATIONS: WsInvalidationMap = {
   ],
   // Provider API keys (the upstream source). The surfaces table counts usable keys per provider,
   // and a delete clears the pins of APIs and gateway keys on it.
-  "provider_key.changed": [["provider-keys"], ["settings", "api-surfaces"], ["keys", "openai"], ["keys", "claude"], ["keys", "grok"], ["keys", "kimi"]],
+  "provider_key.changed": [["provider-keys"], ["chat", "module"], ["settings", "api-surfaces"], ["keys", "openai"], ["keys", "claude"], ["keys", "grok"], ["keys", "kimi"]],
   // Provider billing orgs: Admin API spend against a monthly credit budget.
 
   // Fleet secrets. The module card shows a live count, so every mutation

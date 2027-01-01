@@ -1,7 +1,7 @@
 /** Iris Chat speaking: talk, dictation, reading out and the first use. The socket is mocked, the microphone is Chromium's fake. */
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { installFixtures } from "./admin-fixtures";
+import { installFixtures, PROVIDER_KEYS_FIXTURE } from "./admin-fixtures";
 import { CHAT_ID, DETAIL, STATUS, action, answerMessage, chatServer, conversation, documentOf, refOf, userMessage, type ChatServer } from "./chat-fixtures";
 
 test.use({ permissions: ["microphone"], launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
@@ -321,6 +321,15 @@ test("an admin lets the API credit answer first, and an answer says what paid fo
   const { server } = await serve(page);
   server.credit = { credit: false, credit_state: "ready", credit_renews_at: null };
   server.details[CHAT_ID]!.messages.at(-1)!.source = "credit";
+  // Two keys with a credit, one without: the chat uses the first two, in the server's order.
+  const key = (id: number, label: string, credit: object | null) => ({ ...PROVIDER_KEYS_FIXTURE.keys[0], id, provider: "anthropic", label, sort_order: id, credit });
+  const monthly = (next_reset_at: string, spent_cents: number) => ({ amount_cents: 20_000, reset_day: 1, period_start: "2026-12-20T00:00:00.000Z", next_reset_at, spent_cents, remaining_cents: 20_000 - spent_cents, exhausted: spent_cents === 20_000, provider_refused_at: null, unmetered_requests: 0, unpriced_model: null, adjusted_at: null });
+  const list = (spent: number) => ({
+    providers: PROVIDER_KEYS_FIXTURE.providers.map((one) => (one.provider === "anthropic" ? { ...one, key_order: [3, 1, 2] } : one)),
+    keys: [key(1, "Private", monthly("2027-01-26T00:00:00.000Z", spent)), key(2, "Without a credit", null), key(3, "Team", monthly("2027-01-20T00:00:00.000Z", 20_000))],
+  });
+  let keys = list(5_000);
+  await page.route("**/admin/provider-keys", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(keys) }));
   await page.goto(`/admin/chat/${CHAT_ID}`);
   await page.getByRole("button", { name: /details/i }).last().click();
   await expect(page.getByText("Paid by")).toBeVisible();
@@ -329,15 +338,25 @@ test("an admin lets the API credit answer first, and an answer says what paid fo
   await page.getByRole("button", { name: "Chat settings" }).click();
   const sheet = page.getByRole("dialog", { name: "Chat settings" }), credit = sheet.getByRole("switch", { name: "Use API credit first" });
   await expect(sheet).toContainText("The monthly credit of your Anthropic keys is not used here.");
+  const rows = sheet.getByRole("list", { name: "Keys with a monthly credit" }).getByRole("listitem");
+  await expect(rows).toHaveText([/Team\s*Used up\s*resets 20 Jan/, /Private\s*\$50 of \$200 used\s*resets 26 Jan/]);
   await page.route("**/admin/chat/module", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ status: "error", code: "x", message: "busy" }) }) : route.fallback()), { times: 1 });
   await credit.click();
   await expect(sheet.getByRole("alert")).toContainText("Not saved: ");
   await expect(credit).not.toBeChecked();
-  server.credit = { credit: false, credit_state: "used_up", credit_renews_at: "2027-01-20T00:00:00.000Z" };
+  await expect(sheet).toContainText("The monthly credit of your Anthropic keys is not used here.");
+  server.credit = { credit: false, credit_state: "ready", credit_renews_at: null };
   await sheet.getByRole("button", { name: "Try again" }).click();
   await expect(credit).toBeChecked();
   expect(server.calls.filter((c) => c.path === "/module").at(-1)!.body).toEqual({ enabled: true, credit: true });
-  await expect(sheet).toContainText("The credit is used up and renews on 20 Jan. Until then the subscription answers.");
+  await expect(sheet).toContainText("Claude uses up these keys one after the other, then the subscription.");
+  // Opened again later: the last key has run out as well.
+  server.credit = { credit: true, credit_state: "used_up", credit_renews_at: "2027-01-20T00:00:00.000Z" };
+  keys = list(20_000);
+  await page.reload();
+  await page.getByRole("button", { name: "Chat settings" }).click();
+  await expect(rows).toHaveText([/Team\s*Used up/, /Private\s*Used up\s*resets 26 Jan/]);
+  await expect(sheet).toContainText("All keys are used up. The subscription answers until 20 Jan.");
   await credit.scrollIntoViewIfNeeded();
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
   if (process.env.CREDIT_SHOTS)

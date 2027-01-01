@@ -5,6 +5,7 @@
 - **Both are in the Android app (app 1.4.0).** The plus in the field has **Without memory**, the chat's settings show the notes.
 
 - **A room shows only what was said in it.** Project and host rooms also listed the agents' internal bookkeeping as messages: a session ID as the author and a line such as "active · …", which meant that an agent had reserved files for its work. These entries are gone from the conversation, in the console and in the app. Who holds what stands, with the agent's name, under **Members and claims** beside the Graph. Migration 0246.
+- **The chat settings show the API credit of every account.** The chat always used up all your Anthropic keys, one after the other, but under **API credit** stood a single renewal date, as if there were one account. Now every key has its own line with what is used and when it renews.
 - **Agents in the app begins with agents (app 1.3.1).** Rooms are one tap away in the filter beside the search, and a search still finds a room by its name. An account that may not see agents gets its rooms as before.
 
 # 2026-12-31
