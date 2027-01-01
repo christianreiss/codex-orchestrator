@@ -587,6 +587,11 @@ describe('migrations against the test baseline', () => {
       'chat_conversations.fleet_admin',
       // 0245: the app key a request exchanges.
       'api_key_requests.replaces_key_id',
+      // 0247: what later chats know of earlier ones, and a chat without memory.
+      'chat_conversations.memory_off',
+      'chat_conversations.recap_enc',
+      'chat_conversations.recap_until',
+      'chat_user_settings.recaps_enabled',
     ]);
   });
 

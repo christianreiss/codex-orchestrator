@@ -13,6 +13,7 @@ DELETE /admin/chat/projects/:id
 DELETE /admin/chat/projects/:id/files/:file
 DELETE /admin/chat/projects/:id/fleet
 DELETE /admin/chat/push
+DELETE /admin/chat/recaps/:id
 DELETE /admin/chat/tasks/:id
 DELETE /admin/chatty/conversations/:generation
 DELETE /admin/chatty/session
@@ -48,6 +49,7 @@ DELETE /companion/v1/chat/files/:id
 DELETE /companion/v1/chat/memories/:id
 DELETE /companion/v1/chat/projects/:id
 DELETE /companion/v1/chat/projects/:id/files/:file
+DELETE /companion/v1/chat/recaps/:id
 DELETE /companion/v1/chat/tasks/:id
 DELETE /companion/v1/device [ownerResponse=committed-action]
 DELETE /companion/v1/rooms/:roomId/attachments/:attachmentId
@@ -129,6 +131,7 @@ GET /admin/chat/module
 GET /admin/chat/projects
 GET /admin/chat/projects/:id
 GET /admin/chat/push
+GET /admin/chat/recaps
 GET /admin/chat/runs/:id/events
 GET /admin/chat/search
 GET /admin/chat/settings
@@ -313,6 +316,7 @@ GET /companion/v1/chat/files/:id/preview
 GET /companion/v1/chat/memories
 GET /companion/v1/chat/projects
 GET /companion/v1/chat/projects/:id
+GET /companion/v1/chat/recaps
 GET /companion/v1/chat/runs/:id/events
 GET /companion/v1/chat/search
 GET /companion/v1/chat/settings
@@ -451,6 +455,7 @@ HEAD /admin/chat/module
 HEAD /admin/chat/projects
 HEAD /admin/chat/projects/:id
 HEAD /admin/chat/push
+HEAD /admin/chat/recaps
 HEAD /admin/chat/runs/:id/events
 HEAD /admin/chat/search
 HEAD /admin/chat/settings
@@ -635,6 +640,7 @@ HEAD /companion/v1/chat/files/:id/preview
 HEAD /companion/v1/chat/memories
 HEAD /companion/v1/chat/projects
 HEAD /companion/v1/chat/projects/:id
+HEAD /companion/v1/chat/recaps
 HEAD /companion/v1/chat/runs/:id/events
 HEAD /companion/v1/chat/search
 HEAD /companion/v1/chat/settings
