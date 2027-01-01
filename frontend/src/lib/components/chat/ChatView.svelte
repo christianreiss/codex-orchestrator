@@ -501,20 +501,20 @@
   ondragover={(event) => { if (hasFiles(event) && ready) { event.preventDefault(); dragging = true; } }}
   ondragleave={(event) => { if (!(event.currentTarget as Node).contains(event.relatedTarget as Node | null)) dragging = false; }}
   ondrop={(event) => { if (!hasFiles(event) || !ready) return; event.preventDefault(); dragging = false; composer?.add(Array.from(event.dataTransfer!.files)); }}>
-  <header class="flex min-h-13 shrink-0 items-center gap-2 px-3 pt-[env(safe-area-inset-top)] md:px-6">
+  <header class="flex min-h-13 shrink-0 flex-wrap items-center gap-x-2 px-3 pt-[env(safe-area-inset-top)] md:px-6">
     <Button variant="ghost" size="icon" class="-ml-1 md:hidden pointer-coarse:h-11 pointer-coarse:w-11" aria-label="All conversations" onclick={() => (chatUi.list = true)}><List class="h-5 w-5" aria-hidden="true" /></Button>
     {#if project && !fresh}
       <a class="max-w-[40%] shrink-0 truncate rounded-md text-body text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center" href={resolve(`chat/project/${project.id}`)}>{project.name}</a>
       <span class="text-muted-foreground" aria-hidden="true">/</span>
     {/if}
-    <h1 class={["min-w-0 flex-1 truncate text-h3", fresh && "text-muted-foreground"]}>{title}</h1>
+    <h1 class={["min-w-12 flex-1 truncate text-h3", fresh && "text-muted-foreground"]}>{title}</h1>
     {#if (fresh ? ready && !temporary : conversation && !conversation.temporary_until)}
-      <label class="flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11" title="What you told other chats, and what they may know of this one">
+      <label class="ml-auto flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11" title="What you told other chats, and what they may know of this one">
         <Brain class="h-4 w-4 sm:hidden" aria-hidden="true" /><span class="max-sm:hidden">Memory</span><Switch checked={!memoryOff} onCheckedChange={(next) => setMemoryOff(!next)} aria-label="Memory" />
       </label>
     {/if}
     {#if fresh && ready}
-      <label class="flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11">Temporary<Switch bind:checked={temporary} aria-label="Temporary chat" /></label>
+      <label class="ml-auto flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11">Temporary<Switch bind:checked={temporary} aria-label="Temporary chat" /></label>
     {/if}
     {#if conversation?.temporary_until}
       <DropdownMenu.Root>
