@@ -55,6 +55,13 @@
     <string name="ichat_p_memory_label">What the chat should remember</string>
     <string name="ichat_p_memory_delete">Delete: %1$s</string>
     <string name="ichat_p_memory_delete_title">Delete this memory?</string>
+    <string name="ichat_p_recaps">From your other chats</string>
+    <string name="ichat_p_recaps_use">Use notes from other chats</string>
+    <string name="ichat_p_recaps_hint">An hour after the last message the chat notes what you told it, and later chats know of it. What you say in a project stays there.</string>
+    <string name="ichat_p_recaps_needs">Needs memory, which is off.</string>
+    <string name="ichat_p_recaps_open">Open the chat</string>
+    <string name="ichat_p_recaps_delete_title">Delete this note?</string>
+    <string name="ichat_p_recaps_delete_body">“%1$s” Later chats no longer know of it. The chat stays.</string>
     <string name="ichat_p_quoted">“%1$s”</string>
     <!-- Settings of the chat -->
     <string name="ichat_p_settings_failed">Couldn\'t load your settings</string>

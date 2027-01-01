@@ -81,6 +81,8 @@ data class Conversation(
     /** A temporary chat is deleted then. */
     @SerialName("temporary_until") val temporaryUntil: String? = null,
     @SerialName("fleet_admin") val fleetAdmin: Boolean = false,
+    /** Uses no memory and nothing from other chats, and leaves nothing for them. */
+    @SerialName("memory_off") val memoryOff: Boolean = false,
 )
 
 @Immutable @Serializable
@@ -269,6 +271,8 @@ object Mode {
 data class ChatSettings(
     val instructions: String = "",
     @SerialName("memory_enabled") val memoryEnabled: Boolean = true,
+    /** Later chats know what was told in earlier ones. Null on a server from before this; then it is not sent either. */
+    @SerialName("recaps_enabled") val recapsEnabled: Boolean? = null,
     val selection: Selection? = null,
     @SerialName("time_zone") val timeZone: String? = null,
 )
@@ -308,6 +312,19 @@ data class ProjectFile(
     val ref: FileRef get() = FileRef(id, name, mediaType, sizeBytes, kind)
 }
 
+/** What later chats know of one: the heart of it, and the points worth keeping. */
+@Immutable @Serializable
+data class ChatRecap(
+    @SerialName("conversation_id") val conversationId: String,
+    val title: String = "",
+    val gist: String = "",
+    val points: List<String> = emptyList(),
+    @SerialName("updated_at") val updatedAt: String = "",
+)
+
+@Serializable
+data class Recaps(val recaps: List<ChatRecap> = emptyList(), @SerialName("next_cursor") val nextCursor: Int? = null)
+
 /** One thing the chat remembers. */
 @Immutable @Serializable
 data class ChatMemory(val id: String, val text: String = "")
@@ -327,6 +344,7 @@ data class CreateRequest(
     @SerialName("project_id") val projectId: String? = null,
     val temporary: Boolean? = null,
     @SerialName("fleet_admin") val fleetAdmin: Boolean? = null,
+    @SerialName("memory_off") val memoryOff: Boolean? = null,
 )
 
 @Serializable

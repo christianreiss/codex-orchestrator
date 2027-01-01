@@ -26,5 +26,5 @@ fun ChatTasksEntry(session: SessionGraph, navigator: AppNavigator) {
 fun ChatSettingsEntry(session: SessionGraph, navigator: AppNavigator) {
     val vm: ChatSettingsViewModel = viewModel(key = "chat-settings:${session.connection.owner}") { ChatSettingsViewModel(session) }
     WhileSeen(vm) { vm.watch() }
-    ChatDrawer(session, navigator, ChatPlace(settings = true)) { openList -> ChatSettingsScreen(vm, openList) }
+    ChatDrawer(session, navigator, ChatPlace(settings = true)) { openList -> ChatSettingsScreen(vm, { navigator.openChatConversation(it) }, openList) }
 }

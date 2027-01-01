@@ -208,8 +208,8 @@ server. It is one and the same chat: a conversation begun on one side goes on at
   (the button at the top or a swipe) and stands beside the page at ≥ 840 dp: search through titles and messages, New chat,
   projects, then pinned, today and earlier. A long press on a row, or its three dots: rename, pin, move, archive, delete.
 - **The field** has a plus (photos, camera, files; web search, research, fleet admin, and for a new conversation a temporary
-  one), the model with its effort, the microphone, and Send, which is Stop while an answer runs and Talk while the field is
-  empty. Only what is not the rule shows itself beside the plus: research and fleet admin, each off with a tap.
+  one, and a chat without memory), the model with its effort, the microphone, and Send, which is Stop while an answer runs and Talk while the field is
+  empty. Only what is not the rule shows itself beside the plus: research, fleet admin and no memory, each off with a tap.
 - **Answers arrive live** (`GET /chat/runs/{id}/events`) and are picked up after the last event when the connection was lost.
   A stream is held only while the conversation is on the screen. An answer that ended there is confirmed (`…/seen`), and then
   nobody is told by push. The list follows the answer while the reader is at its end.
@@ -240,6 +240,8 @@ server. It is one and the same chat: a conversation begun on one side goes on at
 - **Push** (`kind: "chat"`, protocol 6, channel "Iris Chat"): an answer or a research is ready, could not be finished, or an
   agent wrote, and nobody was looking. It names the conversation, and until that has its name it shows the beginning of the
   question; never a word of the answer, and on a locked screen neither. It goes when the conversation is opened.
+- **What later chats know** of earlier ones ([`chat.md`](chat.md#memory)) stands in the chat's settings under the memories: the
+  switch, and the notes, each with a tap to its chat and a bin. On a server from before it the part is missing.
 - **On the console only:** importing the chats of claude.ai or ChatGPT, sharing a project with agents, the module's switches.
   Formulas are shown as they were written, not set.
 
@@ -605,6 +607,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.4.0 (2027-01-01) has chats without memory, and shows what later chats know of earlier ones. Needs the server of the same day.
 - 1.3.1 (2027-01-01) begins the Agents page with agents alone; rooms are in its filter and in its search.
 - 1.3.0 (2026-12-29) brings Iris Chat: conversations with a model, by typing or by voice, with files, documents, projects and
   scheduled tasks; push protocol 6; "Share" of other apps; Settings moves to a gear on Overview on phones with the chat.

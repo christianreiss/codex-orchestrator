@@ -31,7 +31,7 @@ export const STATUS: ChatStatus = {
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 export const conversation = (id: string, title: string, extra: Partial<Conversation> = {}): Conversation => ({
-  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], project_id: null, temporary_until: null, fleet_admin: false, ...extra,
+  id, title, selection: null, pinned: false, archived: false, created_at: ago(0), updated_at: ago(0), running: false, unread: false, waiting_for: [], project_id: null, temporary_until: null, fleet_admin: false, memory_off: false, ...extra,
 });
 export const userMessage = (id: string, parent: string | null, text: string, extra: Partial<Message> = {}): Message => ({
   id, parent_id: parent, role: "user", created_at: ago(0), status: "complete", parts: [{ type: "text", text }], files: [], selection: null, usage: null, error: null, source: null, siblings: [id], from: null, ...extra,
@@ -107,7 +107,11 @@ export const MEMORIES = { memories: [
   { id: "mem-1", text: "Works with Linux and prefers short answers.", source: "user", created_at: ago(2) },
   { id: "mem-2", text: "Lives in Hamburg.", source: "chat", created_at: ago(1) },
 ] };
-export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, selection: null as Selection | null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone as string | null };
+export const RECAPS = { recaps: [
+  { conversation_id: OTHER_ID, title: "A letter to the landlord about the broken heating in the stairwell", project_id: null, gist: "Wrote to the landlord because the heating in the stairwell is broken.", points: ["The landlord has until 15 January 2027.", "Wants to reduce the rent if nothing happens."], updated_at: ago(3) },
+  { conversation_id: "33333333-3333-4333-8333-333333333333", title: "Trip to Lisbon", project_id: null, gist: "Plans a week in Lisbon in May.", points: [], updated_at: ago(8) },
+], next_cursor: null };
+export const SETTINGS = { instructions: "Answer briefly.", memory_enabled: true, recaps_enabled: true, selection: null as Selection | null, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone as string | null };
 
 export const PROJECT: Project = { id: "99999999-9999-4999-8999-999999999999", name: "Home server", conversations: 1, files: 1, created_at: ago(5), updated_at: ago(1), fleet: null, writable: true };
 export const projectFile = (ref: FileRef, host: string | null = null): ProjectFile => ({ ...ref, updated_at: ago(0.1), host });
@@ -142,6 +146,7 @@ export function chatFixture(pathname: string): unknown {
   if (pathname === "/admin/chat/conversations") return { conversations: LIST, next_cursor: null };
   if (pathname === `/admin/chat/conversations/${CHAT_ID}`) return DETAIL;
   if (pathname === "/admin/chat/memories") return MEMORIES;
+  if (pathname === "/admin/chat/recaps") return RECAPS;
   if (pathname === "/admin/chat/projects") return { projects: [PROJECT], can_connect: true };
   if (pathname === `/admin/chat/projects/${PROJECT.id}`) return PROJECT_DETAIL;
   if (pathname === "/admin/chat/tasks") return { tasks: [task()] };
@@ -167,6 +172,7 @@ export interface ChatServer {
   known: string[];
   imported: ImportedConversation[];
   timeZone: string | null;
+  recaps: typeof RECAPS.recaps;
   credit: Pick<ChatModule, "credit" | "credit_state" | "credit_renews_at">;
   /** What deciding a card ends in; `failed` for a card the server could not carry out. */
   outcome: "done" | "failed";
@@ -194,6 +200,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     known: [],
     imported: [],
     timeZone: SETTINGS.time_zone,
+    recaps: structuredClone(RECAPS.recaps),
     credit: { credit: false, credit_state: "none", credit_renews_at: null },
     documents: Object.fromEntries((initial.documents ?? []).map((doc) => [doc.id, { doc: structuredClone(doc), contents: doc.versions.map((v) => (v.version === doc.version ? doc.content : `${doc.content}\n(version ${v.version})`)) }])),
     streams: [],
@@ -323,7 +330,7 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
       return ok({ conversations: known.filter((c) => c.archived === archived && !c.temporary_until && (!project || c.project_id === project) && c.title.toLowerCase().includes(query)), next_cursor: null });
     }
     if (path === "/conversations") {
-      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null, project_id: body.project_id ?? null, temporary_until: body.temporary ? "2027-01-02T12:00:00.000Z" : null, fleet_admin: body.fleet_admin ?? false }), messages: [], run: null, documents: [] };
+      server.details[body.id] ??= { conversation: conversation(body.id, "", { selection: body.selection ?? null, project_id: body.project_id ?? null, temporary_until: body.temporary ? "2027-01-02T12:00:00.000Z" : null, fleet_admin: body.fleet_admin ?? false, memory_off: body.memory_off ?? false }), messages: [], run: null, documents: [] };
       return ok(server.details[body.id].conversation);
     }
     if (path === "/agents") return ok(TAKERS);
@@ -412,6 +419,11 @@ export async function chatServer(page: Page, initial: { details?: Record<string,
     if (path === "/files" && url.searchParams.get("name")?.endsWith(".zip")) return fail(422, "unsupported_file", "The chat cannot read this kind of file.");
     if (path === "/files") return ok({ id: `file-${++next}`, name: url.searchParams.get("name"), media_type: request.headers()["content-type"], size_bytes: 10, kind: request.headers()["content-type"]?.startsWith("image/") ? "image" : "other" });
     if (path === "/memories" || path.startsWith("/memories/")) return ok(MEMORIES);
+    if (path === "/recaps") return ok({ recaps: server.recaps, next_cursor: null });
+    if (path.startsWith("/recaps/")) {
+      server.recaps = server.recaps.filter((recap) => !path.endsWith(recap.conversation_id));
+      return ok({ deleted: true });
+    }
     if (path === "/settings") {
       if (method === "PUT") server.timeZone = body.time_zone;
       return ok({ ...SETTINGS, time_zone: server.timeZone });

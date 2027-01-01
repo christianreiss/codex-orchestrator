@@ -74,7 +74,7 @@ data class VoiceState(
 /** What a talk begins with. */
 @Immutable
 data class TalkOrder(
-    /** Null for a new one, which is made before the first word goes out; [project], [temporary] and [fleetAdmin] are for that. */
+    /** Null for a new one, which is made before the first word goes out; [project], [temporary], [fleetAdmin] and [memoryOff] are for that. */
     val conversation: String?,
     val selection: Selection,
     val webSearch: Boolean,
@@ -83,6 +83,7 @@ data class TalkOrder(
     val temporary: Boolean = false,
     val fleetAdmin: Boolean = false,
     val known: Set<String> = emptySet(),
+    val memoryOff: Boolean = false,
 )
 
 /** The field while somebody dictates at its end: what stood there, what was heard for good, and what may still change. */

@@ -78,6 +78,7 @@ object AppIcons {
     val WebSearch: ImageVector = Lucide.Globe
     val Research: ImageVector = Lucide.Telescope
     val FleetAdmin: ImageVector = Lucide.ServerCog
+    val NoMemory: ImageVector = Lucide.BrainOff
     val Talk: ImageVector = Lucide.AudioLines
     val ReadAloud: ImageVector = Lucide.Volume2
     val StopFilled: ImageVector = Lucide.Square

@@ -65,12 +65,14 @@ internal fun AddSheet(ui: ChatUi, vm: ChatViewModel, media: ChatMedia, onDismiss
             SheetAction(AppIcons.Camera, stringResource(R.string.ichat_attach_camera), "chat-add-camera") { onDismiss(); media.camera() }
             SheetAction(AppIcons.File, stringResource(R.string.ichat_attach_files), "chat-add-files") { onDismiss(); media.files() }
             val web = ui.engine?.webSearch == true
-            if (web || ui.server?.fleetAdmin == true || ui.id == null) RowDivider(Modifier.padding(vertical = Space.s2))
+            val lasting = ui.thread?.detail?.conversation?.temporaryUntil == null
+            if (web || ui.server?.fleetAdmin == true || ui.id == null || lasting) RowDivider(Modifier.padding(vertical = Space.s2))
             if (web) {
                 SheetSwitch(AppIcons.WebSearch, stringResource(R.string.ichat_web_search), stringResource(R.string.ichat_web_search_hint), ui.webSearch || ui.research, "chat-web-search", enabled = !ui.research, vm::setWebSearch)
                 SheetSwitch(AppIcons.Research, stringResource(R.string.ichat_research), stringResource(R.string.ichat_research_hint), ui.research, "chat-research") { vm.setResearch(it); if (it) onDismiss() }
             }
             if (ui.server?.fleetAdmin == true) SheetSwitch(AppIcons.FleetAdmin, stringResource(R.string.ichat_fleet_admin), stringResource(R.string.ichat_fleet_admin_hint), ui.fleetAdmin, "chat-fleet-admin", onChange = vm::setFleetAdmin)
+            if (lasting) SheetSwitch(AppIcons.NoMemory, stringResource(R.string.ichat_memory_off), stringResource(R.string.ichat_memory_off_hint), ui.memoryOff || ui.temporary, "chat-memory-off", enabled = !ui.temporary, vm::setMemoryOff)
             if (ui.id == null) SheetSwitch(AppIcons.Temporary, stringResource(R.string.ichat_temporary), stringResource(R.string.ichat_temporary_hint), ui.temporary, "chat-temporary", onChange = vm::setTemporary)
         }
     }

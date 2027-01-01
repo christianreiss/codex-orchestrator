@@ -190,6 +190,22 @@ class ChatPlacesViewModelTest {
         page.cancelAndJoin()
     }
 
+    @Test fun theNotesOfOtherChatsAreReadToTheirEndAndGoOneByOne() = runBlocking {
+        server.on("GET /chat/settings", ok("""{"instructions":"","memory_enabled":true,"recaps_enabled":true}"""))
+        server.on("GET /chat/recaps", ok("""{"recaps":[{"conversation_id":"a","title":"Garden","gist":"Grew red roses.","points":["Rugosa"],"updated_at":"2026-12-31T10:00:00Z"}],"next_cursor":50}"""), ok("""{"recaps":[{"conversation_id":"b","gist":"Has a horse."}],"next_cursor":null}"""))
+        server.on("DELETE /chat/recaps/a", ok("""{"deleted":true}"""))
+        server.on("PUT /chat/settings", ok("""{}"""))
+        val vm = ChatSettingsViewModel(session)
+        val page = launch { vm.watch() }
+        until("both pages are there") { vm.ui.value.recaps?.map { it.conversationId } == listOf("a", "b") && vm.ui.value.settings != null }
+        vm.forget(vm.ui.value.recaps!!.first())
+        until("one is gone") { vm.ui.value.recaps?.map { it.gist } == listOf("Has a horse.") }
+        vm.setRecaps(false)
+        until("the switch is saved") { server.calls("PUT /chat/settings").isNotEmpty() }
+        assertEquals(false, vm.ui.value.settings!!.recapsEnabled)
+        page.cancelAndJoin()
+    }
+
     @Test fun theSpeedOfTheVoiceIsKeptExactly() {
         val store = MemoryStore()
         for (speed in listOf(0.7, 1.05, 1.1, 1.15, 1.3)) {

@@ -112,7 +112,7 @@ internal fun rememberChatVoice(session: SessionGraph, ui: ChatUi, vm: ChatViewMo
         focus.clearFocus()
         voice.talk(TalkOrder(
             vm.id, selection, now.webSearch && now.server?.engine(selection.engine)?.webSearch == true, session.chatPrefs.voice.value,
-            project, now.temporary, now.fleetAdmin, knownBefore(now.thread?.messages.orEmpty()),
+            project, now.temporary, now.fleetAdmin, knownBefore(now.thread?.messages.orEmpty()), now.memoryOff,
         ))
     }
     fun ready() = (vm.ui.value.server?.voice?.ready == true).also { if (!it) setup = true }
@@ -146,6 +146,7 @@ internal fun rememberChatVoice(session: SessionGraph, ui: ChatUi, vm: ChatViewMo
         // They belonged to the conversation that has just begun, not to the next one.
         vm.setTemporary(false)
         vm.setFleetAdmin(false)
+        vm.setMemoryOff(false)
         navigator.openChatConversation(made)
     }
     // A talk shows its end itself; for the others there is one sentence, and nothing to come back to.

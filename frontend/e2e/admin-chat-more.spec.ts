@@ -182,6 +182,71 @@ test("a temporary chat says when it goes and can be kept", async ({ page }) => {
   await expect(list(page).getByRole("link", { name: /Just between us/ })).toBeVisible();
 });
 
+test("a chat without memory says so, and a running one can be switched", async ({ page }) => {
+  const server = await serve(page);
+  await page.goto("/admin/chat");
+  const memory = page.getByRole("switch", { name: "Memory", exact: true });
+  await expect(memory).toBeChecked();
+  await memory.click();
+  await expect(memory).not.toBeChecked();
+  await expect(page.getByText(/^Memory is off\./)).toBeVisible();
+  // A temporary chat has none anyway.
+  await page.getByRole("switch", { name: "Temporary chat" }).click();
+  await expect(memory).toHaveCount(0);
+  await page.getByRole("switch", { name: "Temporary chat" }).click();
+  await page.getByRole("textbox", { name: "Message" }).fill("Without prejudice, please");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/^Memory is off\./)).toBeVisible();
+  expect(sent(server, "POST", "/conversations")[0].memory_off).toBe(true);
+  await page.goto(`/admin/chat/${CHAT_ID}`);
+  await expect(memory).toBeChecked();
+  await memory.click();
+  await expect(page.getByText(/^Memory is off\./)).toBeVisible();
+  await expect.poll(() => sent(server, "PATCH", `/conversations/${CHAT_ID}`)).toEqual([{ memory_off: true }]);
+});
+
+test("shows what later chats know of a conversation, deletes a note and switches the notes off", async ({ page }) => {
+  const server = await serve(page);
+  await page.goto("/admin/chat");
+  await page.getByRole("button", { name: "Chat settings" }).click();
+  const notes = page.getByRole("region", { name: "From your other chats" });
+  await expect(notes.getByText("Wants to reduce the rent if nothing happens.")).toBeVisible();
+  await expect(notes.getByRole("link", { name: "Trip to Lisbon" })).toHaveAttribute("href", /\/chat\/33333333/);
+  await notes.getByRole("button", { name: "Delete note" }).first().click();
+  await page.getByRole("button", { name: "Delete note", exact: true }).last().click();
+  await expect(notes.getByText(/Wrote to the landlord/)).toHaveCount(0);
+  expect(server.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual([`/recaps/${OTHER_ID}`]);
+  await notes.getByRole("switch", { name: "Use notes from other chats" }).click();
+  await expect.poll(() => sent(server, "PUT", "/settings").at(-1)).toMatchObject({ recaps_enabled: false, memory_enabled: true });
+});
+
+for (const [colorScheme, width] of [["light", 1440], ["dark", 390], ["light", 320]] as const) {
+  test(`memory and its notes have no axe violations ${colorScheme} ${width}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 900 });
+    await serve(page);
+    const check = async (name: string) => {
+      await page.waitForTimeout(250);
+      expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`${name}.png`) });
+    };
+    await page.goto("/admin/chat");
+    await page.getByRole("switch", { name: "Memory", exact: true }).click();
+    await expect(page.getByText(/^Memory is off\./)).toBeVisible();
+    await check("memory-off");
+    await page.goto(`/admin/chat/${CHAT_ID}`);
+    await expect(page.getByRole("switch", { name: "Memory", exact: true })).toBeChecked();
+    await check("memory-on");
+    if (width < 768) await page.getByRole("button", { name: "All conversations" }).click();
+    await page.getByRole("button", { name: "Chat settings" }).click();
+    const notes = page.getByRole("region", { name: "From your other chats" });
+    await expect(notes.getByText(/Lisbon in May/)).toBeVisible();
+    await notes.scrollIntoViewIfNeeded();
+    await check("notes");
+  });
+}
+
 const EXPORT = [
   { uuid: "c-new", name: "Sourdough", created_at: "2025-05-01T10:00:00Z", updated_at: "2025-05-01T11:00:00Z", chat_messages: [{ sender: "human", content: [{ type: "text", text: "Starter?" }] }, { sender: "assistant", content: [{ type: "text", text: "Flour and water." }] }] },
   { uuid: "c-old", name: "Already <b>here</b>", created_at: "2025-04-01T10:00:00Z", updated_at: "2025-04-01T10:00:00Z", chat_messages: [{ sender: "human", content: [{ type: "text", text: "Hi" }] }] },

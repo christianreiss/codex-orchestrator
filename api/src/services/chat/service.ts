@@ -42,13 +42,14 @@ import { LiveRuns, type LiveRun } from './live.js';
 import { ProjectConnection } from './project-connection.js';
 import { ChatProjects } from './projects.js';
 import { cleanTitle, HISTORY_CHARS, historyText, newText, SPOKEN, SUMMARY_SYSTEM, summaryPrompt, moment, systemPrompt, TITLE_SYSTEM, titlePrompt } from './prompt.js';
+import { ChatRecaps } from './recaps.js';
 import { ChatResearch, RESEARCH_SECONDS, ResearchFailed, type ResearchState } from './research.js';
 import { ChatRunner, type TurnRequest } from './runner.js';
 import { ChatSandbox } from './sandbox.js';
 import { ChatPhones } from './phones.js';
 import { ChatPush, type NoticeEvent } from './push.js';
 import { SideTurnError, SideTurns } from './side.js';
-import { ChatStore, type ChatRun, type StoredMessage } from './store.js';
+import { ChatStore, heardOthers, type ChatRun, type StoredMessage } from './store.js';
 import { ChatTasks } from './tasks.js';
 import { ChatTools, linkKey, linksIn, type ToolSession } from './tools.js';
 import { startCard, workCard } from './handover.js';
@@ -97,6 +98,7 @@ export class ChatService {
   readonly admin: ChatFleetAdmin;
   private readonly side: SideTurns;
   private readonly researcher: ChatResearch;
+  private readonly recaps: ChatRecaps;
   readonly live = new LiveRuns();
   private readonly active = new Map<string, { run: ChatRun; controller: AbortController; done: Promise<void> }>();
   /** When each user's address was last renewed. */
@@ -140,6 +142,7 @@ export class ChatService {
     this.tools = new ChatTools(this.store, this.runner, this.agents, this.knowledge, this.workspace, this.documents, this.tasks, this.projects, this.admin);
     this.side = new SideTurns(ctx.env, this.engines, this.runner, this.tools);
     this.researcher = new ChatResearch(this.side);
+    this.recaps = new ChatRecaps(this.store, this.engines, this.side, log, (place) => this.changed(place));
   }
 
   // --- lifecycle
@@ -169,6 +172,7 @@ export class ChatService {
       },
       error: (error) => this.log.error({ err: error }, 'chat worker failed'),
     });
+    this.recaps.start();
     // A revoked user or a switched-off module ends the answer, not only the next request.
     this.unsubscribe = this.store.owner.state.subscribe(() => {
       for (const { run, controller } of this.active.values()) if (!this.store.allowed(run.userId)) controller.abort();
@@ -179,7 +183,7 @@ export class ChatService {
   async close(): Promise<void> {
     this.closing = true;
     this.unsubscribe?.();
-    await this.worker?.close();
+    await Promise.all([this.worker?.close(), this.recaps.close()]);
     for (const { controller } of this.active.values()) controller.abort();
     await Promise.all([...this.active.values()].map((entry) => entry.done));
     await this.credit.close();
@@ -505,17 +509,15 @@ export class ChatService {
 
   private toolSession(run: ChatRun, messages: readonly StoredMessage[], live: LiveRun, signal: AbortSignal): ToolSession {
     const links = new Set<string>();
-    let foreign = false;
     for (const { role, body } of messages) {
       if (role !== 'assistant') for (const link of linksIn(textOf(body.parts), { domains: role === 'user' })) links.add(link);
       for (const link of body.links ?? []) links.add(link);
       for (const part of body.parts)
         if (part.type === 'search') for (const hit of part.results) links.add(linkKey(hit.url) ?? '');
-      if (role === 'agent' || body.links || body.parts.some((part) => part.type === 'search')) foreign = true;
     }
     links.delete('');
     return {
-      answer: { id: run.id, conversationId: run.conversationId, userId: run.userId }, memory: true, code: false, signal, links, sawWeb: false, foreign, asked: 0, cards: 0, programs: 0, outputs: new Map(),
+      answer: { id: run.id, conversationId: run.conversationId, userId: run.userId }, memory: true, code: false, signal, links, sawWeb: false, foreign: heardOthers(messages), asked: 0, cards: 0, programs: 0, outputs: new Map(),
       show: (part) => live.put(part),
     };
   }
@@ -529,7 +531,8 @@ export class ChatService {
     if (voice) selection = this.engines.quick(selection);
     const [settings, user] = [await this.store.settings(run.userId), this.store.owner.state.snapshot().table('adminUsers').get(run.userId)];
     const temporary = this.store.isTemporary(run.conversationId), projectId = this.store.projectOf(run.conversationId);
-    session.memory = settings.memory_enabled && !temporary;
+    const memoryOff = this.store.memoryOff(run.conversationId);
+    session.memory = settings.memory_enabled && !temporary && !memoryOff;
     session.projectId = projectId;
     const project = projectId ? await this.projects.get(run.userId, projectId) : null;
     // Agents write there too.
@@ -540,9 +543,11 @@ export class ChatService {
     session.code = await this.workspace.sandbox.available();
     const tools = this.tools.names(session), previous = earlier.at(-1);
     const cards = await this.store.actions.of(run.conversationId);
+    const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: zone }), dayOf = (iso: string) => calendar.format(new Date(iso));
     const system = systemPrompt({
-      day: new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date()), timeZone: zone, userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
+      day: calendar.format(new Date()), timeZone: zone, userName: user?.name || user?.username || 'the user', instructions: settings.instructions,
       memories: session.memory ? await this.store.memories(run.userId) : null,
+      recaps: session.memory && settings.recaps_enabled ? await this.store.recapsFor(run.userId, run.conversationId, dayOf) : [], memoryOff,
       project: project && { ...project, ...(await this.workspace.projectText(run.userId, project.id)), memories: session.memory ? await this.store.memories(run.userId, project.id) : [] }, webSearch: run.webSearch === 1, tools, fleetAdminOffered: this.admin.offered(run.userId),
     });
     const own = await this.bytes.forTurn(fresh.flatMap((message) => message.body.files), turnBudget());

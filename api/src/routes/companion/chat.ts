@@ -33,6 +33,7 @@ export const APP_CHAT_ROUTES: ReadonlySet<string> = new Set([
   'GET /projects', 'POST /projects', 'GET /projects/:id', 'PATCH /projects/:id', 'DELETE /projects/:id', 'DELETE /projects/:id/files/:file',
   'GET /tasks', 'POST /tasks', 'PUT /tasks/:id', 'DELETE /tasks/:id', 'POST /tasks/:id/run', 'POST /tasks/preview',
   'GET /memories', 'POST /memories', 'PATCH /memories/:id', 'DELETE /memories/:id',
+  'GET /recaps', 'DELETE /recaps/:id',
   'GET /settings', 'PUT /settings',
   'POST /voice/prepare',
 ]);

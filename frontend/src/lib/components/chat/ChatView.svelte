@@ -4,6 +4,7 @@
    * conversation; the first message creates it under an id made here, so an uncertain send is safe to repeat.
    */
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
+  import Brain from "@lucide/svelte/icons/brain";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import List from "@lucide/svelte/icons/panel-left";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
@@ -200,6 +201,7 @@
     await chatApi.update(id, { selection: next }).catch(() => {});
     void qc.invalidateQueries({ queryKey: chatKeys.conversation(id) });
   }
+  const NO_MEMORY = "Memory is off. This chat uses no memories and nothing from your other chats, and they learn nothing from it.";
   const SEARCH_KEY = "iris.chat.web-search";
   let webSearch = $state((() => { try { return localStorage.getItem(SEARCH_KEY) !== "off"; } catch { return true; } })());
   function setWebSearch(next: boolean) {
@@ -208,18 +210,31 @@
   }
   const searching = (engine: string) => webSearch && !!status.data?.engines.find((e) => e.engine === engine)?.web_search;
 
-  // --- fleet admin ----------------------------------------------------------
-  /** Belongs to one conversation and is off in every new one. */
+  // --- the switches of one conversation: fleet admin and memory -------------
+  /** What is being switched; a message waits for it, so that its answer already follows the switch. */
+  let switching: Promise<void> | null = null;
+  function switchTo(change: { fleet_admin: boolean } | { memory_off: boolean }, name: string) {
+    const at = id!, before = { fleet_admin: !!conversation?.fleet_admin, memory_off: !!conversation?.memory_off };
+    const mark = (to: Partial<typeof before>) => qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && { ...old, conversation: { ...old.conversation, ...to } });
+    failure = "";
+    mark(change);
+    const saving = chatApi.update(at, change).then(() => {}, (cause) => { mark("memory_off" in change ? { memory_off: before.memory_off } : { fleet_admin: before.fleet_admin }); failure = `${name} not switched: ${words(cause)}`; });
+    switching = Promise.all([switching, saving]).then(() => {});
+  }
+  /** Off in every new one. */
   let freshAdmin = $state(false);
-  let savingAdmin: Promise<void> | null = null;
   const admin = $derived(!!status.data?.fleet_admin && (id ? !!conversation?.fleet_admin : freshAdmin));
   function setAdmin(next: boolean) {
     if (next) toast("CLAWD-M0DE on", { description: "This chat now reads and changes your fleet. Every change waits for your click." });
     if (!id) { freshAdmin = next; return; }
-    const at = id, mark = (on: boolean) => qc.setQueryData<ConversationDetail>(chatKeys.conversation(at), (old) => old && { ...old, conversation: { ...old.conversation, fleet_admin: on } });
-    failure = "";
-    mark(next);
-    savingAdmin = chatApi.update(at, { fleet_admin: next }).then(() => {}, (cause) => { mark(!next); failure = `Fleet admin not switched: ${words(cause)}`; }).finally(() => { savingAdmin = null; });
+    switchTo({ fleet_admin: next }, "Fleet admin");
+  }
+  /** On in every new one. */
+  let freshMemoryOff = $state(false);
+  const memoryOff = $derived(id ? !!conversation?.memory_off : freshMemoryOff);
+  function setMemoryOff(next: boolean) {
+    if (id) switchTo({ memory_off: next }, "Memory");
+    else freshMemoryOff = next;
   }
 
   // --- projects and temporary chats ---------------------------------------
@@ -326,9 +341,9 @@
     busy = true;
     failure = "";
     try {
-      await savingAdmin;
+      await switching;
       let parent = edited?.parent_id ?? null;
-      if (!to) await chatApi.create(at, chosen, { project_id: wanted, temporary, fleet_admin: freshAdmin });
+      if (!to) await chatApi.create(at, chosen, { project_id: wanted, temporary, fleet_admin: freshAdmin, memory_off: freshMemoryOff });
       else if (!edited) {
         // Behind anything but the newest message the words would begin a second branch and hide the rest.
         const read = await latest(to);
@@ -344,7 +359,7 @@
         // Where the server put it: words that had arrived before are in there already.
         const cut = kept.findIndex((m) => m.parent_id === sent.message.parent_id);
         return {
-          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [], project_id: wanted, temporary_until: temporary ? new Date(Date.now() + 86_400_000).toISOString() : null, fleet_admin: admin },
+          conversation: old?.conversation ?? { id: at, title: "", selection: chosen, pinned: false, archived: false, created_at: now, updated_at: now, running: true, unread: false, waiting_for: [], project_id: wanted, temporary_until: temporary ? new Date(Date.now() + 86_400_000).toISOString() : null, fleet_admin: admin, memory_off: freshMemoryOff },
           messages: [...(cut < 0 ? kept : kept.slice(0, cut)), sent.message, sent.answer],
           run: sent.run,
           documents: old?.documents ?? [],
@@ -422,7 +437,7 @@
     if (!selection) return;
     const here = id;
     let chosen = selection;
-    const options = { project_id: wanted, temporary, fleet_admin: freshAdmin };
+    const options = { project_id: wanted, temporary, fleet_admin: freshAdmin, memory_off: freshMemoryOff };
     let at = here;
     let made = !!here;
     failure = "";
@@ -493,6 +508,11 @@
       <span class="text-muted-foreground" aria-hidden="true">/</span>
     {/if}
     <h1 class={["min-w-0 flex-1 truncate text-h3", fresh && "text-muted-foreground"]}>{title}</h1>
+    {#if (fresh ? ready && !temporary : conversation && !conversation.temporary_until)}
+      <label class="flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11" title="What you told other chats, and what they may know of this one">
+        <Brain class="h-4 w-4 sm:hidden" aria-hidden="true" /><span class="max-sm:hidden">Memory</span><Switch checked={!memoryOff} onCheckedChange={(next) => setMemoryOff(!next)} aria-label="Memory" />
+      </label>
+    {/if}
     {#if fresh && ready}
       <label class="flex min-h-8 shrink-0 items-center gap-2 text-body-sm text-muted-foreground pointer-coarse:min-h-11">Temporary<Switch bind:checked={temporary} aria-label="Temporary chat" /></label>
     {/if}
@@ -533,7 +553,8 @@
     {#if fresh}
       <div class="min-h-0 flex-1"></div>
       {#if ready}<p class="px-4 pb-6 text-center text-h1">{greeting}</p>{/if}
-      {#if temporary}<p class="px-4 pb-4 text-center text-body-sm text-muted-foreground">A temporary chat is not listed, searched or remembered, and is deleted after 24 hours unless you keep it.</p>{/if}
+      {#if temporary}<p class="px-4 pb-4 text-center text-body-sm text-muted-foreground">A temporary chat is not listed, searched or remembered, and is deleted after 24 hours unless you keep it.</p>
+      {:else if memoryOff && ready}<p class="px-4 pb-4 text-center text-body-sm text-muted-foreground">{NO_MEMORY}</p>{/if}
     {:else}
       <div bind:this={scroller} {onscroll} class="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]" data-testid="chat-scroll">
         <div {@attach follow} class="mx-auto flex w-full max-w-[calc(75ch+2rem)] flex-col gap-5 px-4 pb-6 pt-2 text-body-lg">
@@ -548,6 +569,7 @@
               <button type="button" class="link min-h-6 pointer-coarse:min-h-11" disabled={keeping} onclick={keep}>Keep</button>
             </p>
           {/if}
+          {#if memoryOff && conversation && !conversation.temporary_until}<p class="text-center text-body-sm text-muted-foreground">{NO_MEMORY}</p>{/if}
           {#each messages as message, i (message.id)}
             <ChatMessage conversation={id!} {message} engines={status.data.engines} last={i === messages.length - 1} locked={!!run || busy || !ready} onBranch={branch} onRetry={retry} {onEdit} speaking={status.data.voice.state} />
           {/each}

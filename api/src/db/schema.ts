@@ -3170,6 +3170,11 @@ export const chatConversations = mysqlTable('chat_conversations', {
   summaryUntil: char('summary_until', { length: 36 }),
   /** 0242: the switch "Fleet admin"; the chat then has the tools of Chatty. */
   fleetAdmin: tinyint('fleet_admin').notNull().default(0),
+  /** 0247: uses no memory and leaves none. */
+  memoryOff: tinyint('memory_off').notNull().default(0),
+  /** 0247: the note later conversations get (`services/chat/recaps.ts`), and the message up to which it was looked at. */
+  recapEnc: longtext('recap_enc'),
+  recapUntil: char('recap_until', { length: 36 }),
   /** 0238: SHA-256 of source and original id of an imported conversation. */
   importKey: char('import_key', { length: 64 }),
 }, t => [index('idx_chat_conversations_user').on(t.userId, t.updatedAt)]);
@@ -3235,6 +3240,8 @@ export const chatUserSettings = mysqlTable('chat_user_settings', {
   updatedAt: varchar('updated_at', { length: 100 }).notNull(),
   /** 0239: IANA name, from the browser. */
   timeZone: varchar('time_zone', { length: 64 }),
+  /** 0247: later conversations get notes from earlier ones. */
+  recapsEnabled: tinyint('recaps_enabled').notNull().default(1),
 });
 // Iris Chat and the agents (0235). The user of a peer has no foreign key: the
 // service removes the external client after its user is gone.

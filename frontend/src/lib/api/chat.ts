@@ -30,6 +30,8 @@ export interface Conversation {
   temporary_until: string | null;
   /** The chat has the tools of Chatty here. */
   fleet_admin: boolean;
+  /** The chat uses no memory and nothing from other chats, and leaves nothing for them. */
+  memory_off: boolean;
 }
 export interface SearchResult { url: string; title: string }
 export interface AgentRef {
@@ -96,7 +98,10 @@ export interface ConversationDetail { conversation: Conversation; messages: Mess
 export interface ConversationPage { conversations: Conversation[]; next_cursor: number | null }
 export interface Memory { id: string; text: string; source: string; created_at: string }
 export interface Memories { memories: Memory[] }
-export interface ChatSettings { instructions: string; memory_enabled: boolean; selection: Selection | null; time_zone: string | null }
+/** What later chats know of one. */
+export interface Recap { conversation_id: string; title: string; project_id: string | null; gist: string; points: string[]; updated_at: string }
+export interface RecapPage { recaps: Recap[]; next_cursor: number | null }
+export interface ChatSettings { instructions: string; memory_enabled: boolean; recaps_enabled: boolean; selection: Selection | null; time_zone: string | null }
 /** The fleet project a project is shared through. `slug` is null when it cannot be read: `missing` or `off`. */
 export interface FleetLink { slug: string | null; title: string | null; state: "connected" | "archived" | "missing" | "off" }
 export interface Project { id: string; name: string; conversations: number; files: number; created_at: string; updated_at: string; fleet: FleetLink | null; writable: boolean }
@@ -130,6 +135,7 @@ export const chatKeys = {
   list: (archived: boolean, query: string) => ["chat", "conversations", archived, query] as const,
   conversation: (id: string) => ["chat", "conversation", id] as const,
   memories: ["chat", "memories"] as const,
+  recaps: ["chat", "recaps"] as const,
   preview: (id: string) => ["chat", "preview", id] as const,
   /** `0` is the newest version. */
   document: (id: string, version: number | null) => ["chat", "document", id, version ?? 0] as const,
@@ -178,10 +184,10 @@ export const chatApi = {
     if (cursor != null) params.set("cursor", String(cursor));
     return api.get<ConversationPage>(`/admin/chat/conversations?${params}`);
   },
-  create: (id: string, selection?: Selection | null, options: { project_id?: string | null; temporary?: boolean; fleet_admin?: boolean } = {}) =>
-    api.post<unknown>("/admin/chat/conversations", { id, ...(selection ? { selection } : {}), ...(options.project_id ? { project_id: options.project_id } : {}), ...(options.temporary ? { temporary: true } : {}), ...(options.fleet_admin ? { fleet_admin: true } : {}) }),
+  create: (id: string, selection?: Selection | null, options: { project_id?: string | null; temporary?: boolean; fleet_admin?: boolean; memory_off?: boolean } = {}) =>
+    api.post<unknown>("/admin/chat/conversations", { id, ...(selection ? { selection } : {}), ...(options.project_id ? { project_id: options.project_id } : {}), ...(options.temporary ? { temporary: true } : {}), ...(options.fleet_admin ? { fleet_admin: true } : {}), ...(options.memory_off ? { memory_off: true } : {}) }),
   get: (id: string) => api.get<ConversationDetail>(`/admin/chat/conversations/${encodeURIComponent(id)}`),
-  update: (id: string, patch: Partial<Pick<Conversation, "title" | "pinned" | "archived" | "selection" | "project_id" | "fleet_admin">> & { temporary?: false }) => api.patch<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`, patch),
+  update: (id: string, patch: Partial<Pick<Conversation, "title" | "pinned" | "archived" | "selection" | "project_id" | "fleet_admin" | "memory_off">> & { temporary?: false }) => api.patch<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`, patch),
   remove: (id: string) => api.delete<unknown>(`/admin/chat/conversations/${encodeURIComponent(id)}`),
   send: (id: string, body: { client_message_id: string; parent_id: string | null; text: string; files: string[]; selection: Selection; web_search: boolean; mode?: Mode }) =>
     api.post<{ message: Message; answer: Message; run: Run }>(`/admin/chat/conversations/${encodeURIComponent(id)}/messages`, body),
@@ -206,6 +212,8 @@ export const chatApi = {
   addMemory: (text: string) => api.post<Memories>(`/admin/chat/memories`, { text }),
   editMemory: (id: string, text: string) => api.patch<Memories>(`/admin/chat/memories/${encodeURIComponent(id)}`, { text }),
   deleteMemory: (id: string) => api.delete<Memories>(`/admin/chat/memories/${encodeURIComponent(id)}`),
+  recaps: (cursor: number) => api.get<RecapPage>(`/admin/chat/recaps?cursor=${cursor}`),
+  deleteRecap: (id: string) => api.delete<unknown>(`/admin/chat/recaps/${encodeURIComponent(id)}`),
   settings: () => api.get<ChatSettings>(`/admin/chat/settings`),
   saveSettings: (settings: ChatSettings) => api.put<unknown>(`/admin/chat/settings`, settings),
   search: (query: string) => api.get<{ results: MessageHit[]; complete: boolean }>(`/admin/chat/search?${new URLSearchParams({ query })}`),

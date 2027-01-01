@@ -231,7 +231,7 @@ class ChatRepository(
                 edit(id) { thread ->
                     val kept = thread.detail?.messages.orEmpty()
                     val cut = kept.indexOfFirst { it.parentId == request.parentId }
-                    val head = thread.detail?.conversation ?: Conversation(id, selection = request.selection, projectId = create?.projectId, fleetAdmin = create?.fleetAdmin == true)
+                    val head = thread.detail?.conversation ?: Conversation(id, selection = request.selection, projectId = create?.projectId, fleetAdmin = create?.fleetAdmin == true, memoryOff = create?.memoryOff == true)
                     thread.copy(
                         detail = ConversationDetail(head.copy(running = true), (if (cut < 0) kept else kept.take(cut)) + sent.value.message + sent.value.answer, sent.value.run, thread.detail?.documents.orEmpty()),
                         live = null, loading = false, error = null, fresh = true,
@@ -268,6 +268,7 @@ class ChatRepository(
     suspend fun move(id: String, project: String?) = change(id, "project_id" to (project?.let(::JsonPrimitive) ?: JsonNull)) { it.copy(projectId = project) }
     suspend fun keep(id: String) = change(id, "temporary" to JsonPrimitive(false)) { it.copy(temporaryUntil = null) }
     suspend fun fleetAdmin(id: String, on: Boolean) = change(id, "fleet_admin" to JsonPrimitive(on)) { it.copy(fleetAdmin = on) }
+    suspend fun memoryOff(id: String, off: Boolean) = change(id, "memory_off" to JsonPrimitive(off)) { it.copy(memoryOff = off) }
     suspend fun select(id: String, selection: Selection) = change(id, "selection" to AppJson.encodeToJsonElement(Selection.serializer(), selection)) { it.copy(selection = selection) }
 
     /** Shows the change at once and takes it back when the server refuses. */

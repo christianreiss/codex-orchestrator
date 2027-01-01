@@ -67,6 +67,8 @@
     <string name="ichat_research_hint">Several searches and a report, takes minutes</string>
     <string name="ichat_fleet_admin">Administration</string>
     <string name="ichat_fleet_admin_hint">This chat reads and changes hosts, accounts and agents. Every change waits for your tap.</string>
+    <string name="ichat_memory_off">Without memory</string>
+    <string name="ichat_memory_off_hint">Knows nothing from your other chats or memories, and they learn nothing from it</string>
     <string name="ichat_temporary">Temporary chat</string>
     <string name="ichat_temporary_hint">Not listed, searched or remembered, and deleted after 24 hours unless you keep it</string>
     <string name="ichat_temporary_until">Temporary chat, deleted %1$s.</string>

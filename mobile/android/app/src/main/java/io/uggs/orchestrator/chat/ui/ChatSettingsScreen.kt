@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.chat.data.ChatMemory
 import io.uggs.orchestrator.chat.data.ChatPrefs
+import io.uggs.orchestrator.chat.data.ChatRecap
 import io.uggs.orchestrator.chat.data.ChatSettings
 import io.uggs.orchestrator.chat.data.ChatVoice
 import io.uggs.orchestrator.chat.data.resolveSelection
@@ -44,11 +45,13 @@ import java.text.NumberFormat
 
 /** The chat's settings: instructions, memory, the first model and the voice. What only a browser or an administrator needs stays in the console. */
 @Composable
-internal fun ChatSettingsScreen(vm: ChatSettingsViewModel, onList: (() -> Unit)?) {
+internal fun ChatSettingsScreen(vm: ChatSettingsViewModel, onOpen: (String) -> Unit, onList: (() -> Unit)?) {
     val ui by vm.ui.collectAsState()
     val status by vm.status.collectAsState()
     val voice by vm.voice.collectAsState()
     var allMemories by rememberSaveable { mutableStateOf(false) }
+    var allRecaps by rememberSaveable { mutableStateOf(false) }
+    var dropping by remember { mutableStateOf<ChatRecap?>(null) }
     var forgetting by remember { mutableStateOf<ChatMemory?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     val settings = ui.settings
@@ -70,6 +73,16 @@ internal fun ChatSettingsScreen(vm: ChatSettingsViewModel, onList: (() -> Unit)?
                     }
                 }
                 memoryRows(memories, allMemories, { allMemories = it }, { vm.memory.open(it.text, of = it.id) }, { forgetting = it })
+                settings.recapsEnabled?.let { on ->
+                    item("recaps-title") {
+                        PlacePart(stringResource(R.string.ichat_p_recaps)) {
+                            PlaceSwitch(stringResource(R.string.ichat_p_recaps_use), stringResource(if (settings.memoryEnabled) R.string.ichat_p_recaps_hint else R.string.ichat_p_recaps_needs), on && settings.memoryEnabled, "recaps-switch", enabled = settings.memoryEnabled, onChange = vm::setRecaps)
+                            ProblemOf(ui.problem, "recaps")
+                            if (ui.recaps?.isEmpty() == true) PlaceNote(stringResource(R.string.ichat_p_memory_none))
+                        }
+                    }
+                    recapRows(ui.recaps.orEmpty(), allRecaps, { allRecaps = it }, { onOpen(it.conversationId) }, { dropping = it })
+                }
                 if (selection != null) item("model") {
                     PlacePart(stringResource(R.string.ichat_p_model_first)) {
                         PickField(stringResource(R.string.ichat_model), modelWords(engines, selection), "settings-model") { choosing = true }
@@ -92,6 +105,7 @@ internal fun ChatSettingsScreen(vm: ChatSettingsViewModel, onList: (() -> Unit)?
     WritingSheet(vm.instructions, stringResource(R.string.ichat_p_own_instructions), stringResource(R.string.ichat_p_own_instructions_label), OWN_INSTRUCTIONS, "instructions-sheet", blank = true)
     MemorySheet(vm.memory)
     forgetting?.let { memory -> ForgetDialog(memory, { vm.forget(memory) }) { forgetting = null } }
+    dropping?.let { recap -> DropRecapDialog(recap, { vm.forget(recap) }) { dropping = null } }
     if (choosing) ModelSheet(engines, selection, vm::setModel, { choosing = false }, stringResource(R.string.ichat_p_model_first))
 }
 

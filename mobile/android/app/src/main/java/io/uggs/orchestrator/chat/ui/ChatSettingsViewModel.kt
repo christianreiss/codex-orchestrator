@@ -8,6 +8,7 @@ import io.uggs.orchestrator.app.SessionGraph
 import io.uggs.orchestrator.chat.data.ChatApi
 import io.uggs.orchestrator.chat.data.ChatMemory
 import io.uggs.orchestrator.chat.data.ChatPrefs
+import io.uggs.orchestrator.chat.data.ChatRecap
 import io.uggs.orchestrator.chat.data.ChatSettings
 import io.uggs.orchestrator.chat.data.ChatStatus
 import io.uggs.orchestrator.chat.data.Memories
@@ -15,6 +16,7 @@ import io.uggs.orchestrator.chat.data.Selection
 import io.uggs.orchestrator.core.network.ApiResult
 import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.core.network.errorOrNull
+import io.uggs.orchestrator.core.network.getOrNull
 import io.uggs.orchestrator.data.RefreshReason
 import io.uggs.orchestrator.data.Resource
 import kotlinx.coroutines.async
@@ -37,6 +39,8 @@ internal data class SettingsUi(
     /** Null until they were read. */
     val settings: ChatSettings? = null,
     val memories: List<ChatMemory>? = null,
+    /** What later chats know of earlier ones; null until it was read, or on a server that has none. */
+    val recaps: List<ChatRecap>? = null,
     val error: AppError? = null,
     val problem: PlaceProblem? = null,
     /** The download of the speech models is being asked for. */
@@ -71,6 +75,7 @@ internal class ChatSettingsViewModel(private val session: SessionGraph) : ViewMo
     fun refresh() { viewModelScope.launch { load() } }
     private suspend fun load() = coroutineScope {
         val memories = async { api.memories() }
+        launch { loadRecaps() }
         val settings = api.settings()
         val known = memories.await()
         state.update {
@@ -79,6 +84,18 @@ internal class ChatSettingsViewModel(private val session: SessionGraph) : ViewMo
                 error = settings.errorOrNull() ?: known.errorOrNull(),
             )
         }
+    }
+
+    /** All of them, page by page; beyond that the console shows more. */
+    private suspend fun loadRecaps() {
+        val all = mutableListOf<ChatRecap>()
+        var cursor: Int? = 0
+        repeat(RECAP_PAGES) {
+            val page = api.recaps(cursor ?: return@repeat).getOrNull() ?: return
+            all += page.recaps
+            cursor = page.nextCursor
+        }
+        state.update { it.copy(recaps = all) }
     }
 
     private suspend fun save(change: (ChatSettings) -> ChatSettings): AppError? = saving.withLock {
@@ -94,6 +111,7 @@ internal class ChatSettingsViewModel(private val session: SessionGraph) : ViewMo
         viewModelScope.launch { save(change)?.let { error -> state.update { it.copy(settings = before, problem = PlaceProblem(at, R.string.ichat_not_saved, error)) } } }
     }
     fun setMemory(on: Boolean) = put("memory") { it.copy(memoryEnabled = on) }
+    fun setRecaps(on: Boolean) = put("recaps") { it.copy(recapsEnabled = on) }
     fun setModel(selection: Selection) = put("model") { it.copy(selection = selection) }
 
     /** Every change of the memory answers with all of it. */
@@ -106,6 +124,13 @@ internal class ChatSettingsViewModel(private val session: SessionGraph) : ViewMo
         viewModelScope.launch { remembered(api.deleteMemory(memory.id))?.let { error -> state.update { it.copy(problem = PlaceProblem("memory", R.string.ichat_p_not_deleted, error)) } } }
     }
 
+    fun forget(recap: ChatRecap) {
+        state.update { it.copy(problem = null) }
+        viewModelScope.launch {
+            val error = api.deleteRecap(recap.conversationId).errorOrNull()
+            state.update { if (error == null) it.copy(recaps = it.recaps?.minus(recap)) else it.copy(problem = PlaceProblem("recaps", R.string.ichat_p_not_deleted, error)) }
+        }
+    }
     fun prepareVoice() {
         if (state.value.preparing) return
         state.update { it.copy(preparing = true, problem = null) }
@@ -119,6 +144,7 @@ internal class ChatSettingsViewModel(private val session: SessionGraph) : ViewMo
     internal companion object {
         const val DOWNLOADING = "downloading"
         const val ASK_AGAIN_MS = 2_000L
+        const val RECAP_PAGES = 10
     }
 }
 

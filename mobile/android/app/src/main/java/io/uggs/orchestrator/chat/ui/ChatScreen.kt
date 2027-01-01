@@ -224,6 +224,7 @@ private fun Greeting(ui: ChatUi, name: String?, project: String?, modifier: Modi
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.s6), verticalArrangement = Arrangement.spacedBy(Space.s3, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         if (ui.canWrite || ui.server == null) Text(if (first == null) words else stringResource(R.string.ichat_greeting, words, first), Modifier.semantics { heading() }.testTag("chat-greeting"), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         if (project != null) Text(stringResource(R.string.ichat_in_project, project), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (ui.memoryOff) Text(stringResource(R.string.ichat_memory_off_hint), Modifier.testTag("chat-memory-off-note"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (ui.temporary) Text(stringResource(R.string.ichat_temporary_hint), Modifier.testTag("chat-temporary-note"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }

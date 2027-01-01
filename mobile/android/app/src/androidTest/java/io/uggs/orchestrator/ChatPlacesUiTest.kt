@@ -59,7 +59,8 @@ class ChatPlacesUiTest {
     @Volatile private var files = listOf("plan.md")
     @Volatile private var tasks = listOf<JSONObject>()
     @Volatile private var memories = listOf("Sails a Folkboat", "Lives in Kiel")
-    @Volatile private var settings = JSONObject("""{"instructions":"","memory_enabled":true,"selection":null,"time_zone":null}""")
+    @Volatile private var settings = JSONObject("""{"instructions":"","memory_enabled":true,"recaps_enabled":true,"selection":null,"time_zone":null}""")
+    @Volatile private var recaps = listOf("Grew red roses.", "Plans a week in Lisbon.")
     private val fleet = """{"slug":"boat","title":"Boat works","state":"connected"}"""
 
     private fun status() = """{"enabled":true,"available":true,"reason":null,"engines":[{"engine":"claude","available":true,"web_search":true,"models":[
@@ -104,6 +105,8 @@ class ChatPlacesUiTest {
         server.on("GET", "/chat/settings") { settings.toString() }
         server.on("PUT", "/chat/settings") { request -> settings = body(request, "/chat/settings"); settings.toString() }
         server.on("GET", "/chat/memories") { remembered() }
+        server.on("GET", "/chat/recaps") { """{"recaps":${JSONArray(recaps.map { JSONObject().put("conversation_id", "r${it.length}").put("title", "Garden").put("gist", it).put("points", JSONArray(listOf("In the front yard"))).put("updated_at", "2026-12-31T10:00:00Z") })},"next_cursor":null}""" }
+        server.on("DELETE", "/chat/recaps/r15") { recaps = recaps.drop(1); """{"deleted":true}""" }
         server.on("POST", "/chat/memories") { request -> memories = memories + body(request, "/chat/memories").getString("text"); remembered() }
         server.on("DELETE", "/chat/memories/m0") { memories = memories.drop(1); remembered() }
         server.on("POST", "/chat/voice/prepare") { voice = """{"state":"downloading","bytes":1100000000,"done":0,"error":null,"voices":["F1","F2","M1"]}"""; voice }
@@ -255,6 +258,20 @@ class ChatPlacesUiTest {
         page.performScrollToNode(hasTestTag("memory-switch"))
         compose.onNodeWithTag("memory-switch").assertIsOn().performClick()
         wait("memory is off") { !settings.getBoolean("memory_enabled") }
+        page.performScrollToNode(hasTestTag("recaps-switch"))
+        compose.onNodeWithTag("recaps-switch").assertIsNotEnabled()
+        page.performScrollToNode(hasTestTag("memory-switch"))
+        compose.onNodeWithTag("memory-switch").performClick()
+        wait("memory is on again") { settings.getBoolean("memory_enabled") }
+        page.performScrollToNode(hasTestTag("chat-recap-delete"))
+        compose.screenshot("chat-settings-notes")
+        compose.onAllNodesWithTag("chat-recap-delete").onFirst().performClick()
+        confirm()
+        wait("the note is gone") { "Grew red roses." !in recaps }
+        page.performScrollToNode(hasTestTag("recaps-switch"))
+        compose.onNodeWithTag("recaps-switch").assertIsOn().performClick()
+        wait("no more notes") { !settings.getBoolean("recaps_enabled") }
+        page.performScrollToNode(hasTestTag("memory-add"))
         assertEquals("the switch keeps the instructions", "Short answers.", settings.getString("instructions"))
         compose.onNodeWithTag("memory-add").performScrollTo().performClick()
         compose.waitForTag("memory-sheet-field")

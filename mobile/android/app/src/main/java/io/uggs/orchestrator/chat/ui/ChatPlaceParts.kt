@@ -46,6 +46,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.uggs.orchestrator.R
 import io.uggs.orchestrator.chat.data.ChatEngine
 import io.uggs.orchestrator.chat.data.ChatMemory
+import io.uggs.orchestrator.chat.data.ChatRecap
 import io.uggs.orchestrator.chat.data.Outcome
 import io.uggs.orchestrator.chat.data.Selection
 import io.uggs.orchestrator.chat.data.find
@@ -127,6 +128,19 @@ internal fun LazyListScope.memoryRows(memories: List<ChatMemory>, open: Boolean,
             RowDelete(stringResource(R.string.ichat_p_memory_delete, entry.text.take(60)), "chat-memory-delete") { onDelete(entry) }
         }
     }
+
+/** What later chats know of earlier ones: a tap opens the conversation it comes from. */
+internal fun LazyListScope.recapRows(recaps: List<ChatRecap>, open: Boolean, onOpen: (Boolean) -> Unit, onShow: (ChatRecap) -> Unit, onDelete: (ChatRecap) -> Unit) =
+    foldingRows("recap", recaps, open, onOpen, { it.conversationId }) { entry ->
+        val from = listOf(entry.title, timeText(entry.updatedAt)).filter { it.isNotBlank() }.joinToString(" · ")
+        PlaceRow(entry.gist, "chat-recap", line = (entry.points.map { "– $it" } + from).joinToString("\n"), lines = Int.MAX_VALUE, clickLabel = stringResource(R.string.ichat_p_recaps_open), onClick = { onShow(entry) }) {
+            RowDelete(stringResource(R.string.ichat_p_memory_delete, entry.gist.take(60)), "chat-recap-delete") { onDelete(entry) }
+        }
+    }
+
+@Composable
+internal fun DropRecapDialog(recap: ChatRecap, onDrop: () -> Unit, onDismiss: () -> Unit) =
+    ConfirmDialog(stringResource(R.string.ichat_p_recaps_delete_title), stringResource(R.string.ichat_p_recaps_delete_body, recap.gist), stringResource(R.string.ichat_delete), { onDismiss(); onDrop() }, onDismiss, destructive = true)
 
 @Composable
 internal fun ForgetDialog(memory: ChatMemory, onForget: () -> Unit, onDismiss: () -> Unit) =

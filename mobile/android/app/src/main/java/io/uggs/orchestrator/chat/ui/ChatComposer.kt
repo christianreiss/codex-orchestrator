@@ -175,6 +175,7 @@ internal fun ChatComposer(ui: ChatUi, vm: ChatViewModel, actions: ComposerAction
                         // Only what is not the rule shows itself; the rest is behind the plus.
                         if (ui.research) Lit(AppIcons.Research, stringResource(R.string.ichat_research), "chat-research-on") { vm.setResearch(false) }
                         if (ui.fleetAdmin) Lit(AppIcons.FleetAdmin, stringResource(R.string.ichat_fleet_admin), "chat-admin-on") { vm.setFleetAdmin(false) }
+                        if (ui.memoryOff) Lit(AppIcons.NoMemory, stringResource(R.string.ichat_memory_off), "chat-memory-off-on") { vm.setMemoryOff(false) }
                         Box(Modifier.weight(1f)) { ModelChip(ui, actions.model) }
                         if (actions.dictate != null) DictateButton(actions.dictation, actions.dictate)
                         MainButton(ui, onSend = ::send, onStop = { haptics.reject(); vm.stop() }, onTalk = actions.talk)

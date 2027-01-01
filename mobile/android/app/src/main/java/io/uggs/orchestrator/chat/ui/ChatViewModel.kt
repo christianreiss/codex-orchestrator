@@ -69,6 +69,7 @@ private data class Choices(
     val temporary: Boolean = false,
     /** Of a new conversation; an existing one has its own on the server. */
     val fleetAdmin: Boolean = false,
+    val memoryOff: Boolean = false,
     /** An answer is being asked for again. */
     val asking: Boolean = false,
     val problem: ChatProblem? = null,
@@ -92,6 +93,8 @@ internal data class ChatUi(
     /** Cards whose decision is on its way (true: approved), and those whose decision did not get through. */
     val deciding: Map<String, Boolean> = emptyMap(),
     val undecided: Map<String, AppError> = emptyMap(),
+    /** This chat knows nothing of others, and they learn nothing from it. A temporary one never does. */
+    val memoryOff: Boolean = false,
 ) {
     val server: ChatStatus? get() = status.data
     val engine get() = server?.engine(selection?.engine)
@@ -131,6 +134,7 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
             id, status, thread, draft, selection, webSearch, own.research && server?.engine(selection?.engine)?.webSearch == true,
             fleetAdmin = server?.fleetAdmin == true && (if (id == null) own.fleetAdmin else conversation?.fleetAdmin == true),
             own.temporary, own.asking, own.problem ?: draft.notSent?.let(ChatProblem::NotSent), own.deciding, own.undecided,
+            memoryOff = if (id == null) own.memoryOff && !own.temporary else conversation?.memoryOff == true,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUi(id, chat.status.value, id?.let(chat::peek), drafts.current(draftKey)))
 
@@ -173,7 +177,17 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
     fun setTemporary(on: Boolean) = choices.update { it.copy(temporary = on) }
     fun setFleetAdmin(on: Boolean) {
         if (id == null) { choices.update { it.copy(fleetAdmin = on) }; return }
-        switching = session.scope.async { chat.fleetAdmin(id, on)?.also { error -> choices.update { it.copy(problem = ChatProblem.NotSaved(error)) } } }
+        switch { chat.fleetAdmin(id, on) }
+    }
+    fun setMemoryOff(off: Boolean) {
+        if (id == null) choices.update { it.copy(memoryOff = off) } else switch { chat.memoryOff(id, off) }
+    }
+    private fun switch(change: suspend () -> AppError?) {
+        val before = switching?.takeIf { it.isActive }
+        switching = session.scope.async {
+            val earlier = before?.await()
+            change()?.also { error -> choices.update { it.copy(problem = ChatProblem.NotSaved(error)) } } ?: earlier
+        }
     }
     /** What an answer may do has to be settled before it is asked for. */
     private var switching: Deferred<AppError?>? = null
@@ -197,7 +211,7 @@ internal class ChatViewModel(private val session: SessionGraph, val id: String?,
         }
         val selection = now.selection ?: return
         val ids = drafts.ticket(draftKey, listOf(parent, draft.text, files, mode), id)
-        val create = if (id != null) null else CreateRequest(ids.conversation, selection, project, now.temporary.takeIf { it }, now.fleetAdmin.takeIf { it })
+        val create = if (id != null) null else CreateRequest(ids.conversation, selection, project, now.temporary.takeIf { it }, now.fleetAdmin.takeIf { it }, now.memoryOff.takeIf { it })
         val request = SendRequest(ids.message, parent, draft.text, files, selection, mode == Mode.RESEARCH || searches(now, selection), mode)
         val settled = switching?.takeIf { it.isActive }
         drafts.sending(draftKey)

@@ -32,7 +32,7 @@ class ChatApi(private val api: ApiClient) {
             (cursor?.let { "&cursor=$it" } ?: "") + (project?.let { "&project=${seg(it)}" } ?: ""))
     suspend fun create(request: CreateRequest): ApiResult<JsonObject> = api.post("$root/conversations", request)
     suspend fun conversation(id: String): ApiResult<ConversationDetail> = api.get("$root/conversations/${seg(id)}")
-    /** [change] holds only the fields to change (`title`, `pinned`, `archived`, `selection`, `project_id`, `temporary`, `fleet_admin`); a null is sent as null. */
+    /** [change] holds only the fields to change (`title`, `pinned`, `archived`, `selection`, `project_id`, `temporary`, `fleet_admin`, `memory_off`); a null is sent as null. */
     suspend fun patch(id: String, change: JsonObject): ApiResult<JsonObject> = api.patch("$root/conversations/${seg(id)}", change)
     suspend fun delete(id: String): ApiResult<JsonObject> = api.delete("$root/conversations/${seg(id)}", JsonObject.serializer())
     /** The first message has no parent, and says so: the server wants the field. */
@@ -89,6 +89,8 @@ class ChatApi(private val api: ApiClient) {
     suspend fun addMemory(text: String): ApiResult<Memories> = api.post("$root/memories", text("text", text))
     suspend fun editMemory(id: String, text: String): ApiResult<Memories> = api.patch("$root/memories/${seg(id)}", text("text", text))
     suspend fun deleteMemory(id: String): ApiResult<Memories> = api.delete("$root/memories/${seg(id)}", Memories.serializer())
+    suspend fun recaps(cursor: Int): ApiResult<Recaps> = api.get("$root/recaps?cursor=$cursor")
+    suspend fun deleteRecap(conversation: String): ApiResult<JsonObject> = api.delete("$root/recaps/${seg(conversation)}", JsonObject.serializer())
     private fun text(field: String, value: String) = JsonObject(mapOf(field to JsonPrimitive(value)))
 
     /** Speaking, dictation and reading out (docs/chat.md, "Speaking"). */

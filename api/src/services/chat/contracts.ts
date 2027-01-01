@@ -39,6 +39,11 @@ export const TEMPORARY_MS = 24 * 3_600_000;
 export const MAX_PROGRAMS = 40;
 export const MAX_MEMORIES = 200;
 export const MEMORY_CHARS = 500;
+/** A conversation is looked at once it has rested this long, and no longer when it has rested longer than that. */
+export const RECAP_REST_MS = 3_600_000;
+export const RECAP_KEEP_MS = 90 * 24 * 3_600_000;
+/** Of so many conversations, those used last, an answer looks at the notes. */
+export const MAX_RECAPS = 400;
 /** Facts one call of `remember` may save: an import from another assistant is one call. */
 export const MAX_FACTS = 100;
 export const PAGE = 50;
@@ -184,6 +189,24 @@ export interface ConversationView {
   temporary_until: string | null;
   /** The chat may administer the fleet here (`fleet-admin.ts`). */
   fleet_admin: boolean;
+  /** Uses no memory and nothing from other chats, and leaves nothing for them. */
+  memory_off: boolean;
+}
+/** What later conversations know of one: the heart of it in a sentence, and the points worth keeping. */
+export interface RecapNote {
+  gist: string;
+  points: string[];
+}
+export interface Recap extends RecapNote {
+  /** When the conversation was first noted, and when the note was last written. */
+  since: string;
+  at: string;
+}
+export interface RecapView extends RecapNote {
+  conversation_id: string;
+  title: string;
+  project_id: string | null;
+  updated_at: string;
 }
 /** The fleet project that keeps a chat project's files and instructions. */
 export interface FleetLink {
@@ -237,7 +260,7 @@ export const selectionSchema = z
     effort: z.string().trim().min(1).max(16).nullable().default(null),
   })
   .strict();
-export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional(), project_id: id.nullable().optional(), temporary: z.boolean().default(false), fleet_admin: z.boolean().default(false) }).strict();
+export const createSchema = z.object({ id, selection: selectionSchema.nullable().optional(), project_id: id.nullable().optional(), temporary: z.boolean().default(false), fleet_admin: z.boolean().default(false), memory_off: z.boolean().default(false) }).strict();
 export const patchSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
@@ -248,6 +271,7 @@ export const patchSchema = z
     /** Keeps a temporary chat. */
     temporary: z.literal(false).optional(),
     fleet_admin: z.boolean().optional(),
+    memory_off: z.boolean().optional(),
   })
   .strict();
 export const sendSchema = z
@@ -278,6 +302,8 @@ export const settingsSchema = z
   .object({
     instructions: z.string().max(8000).default(''),
     memory_enabled: z.boolean().default(true),
+    /** Notes from other conversations; they also need `memory_enabled`. */
+    recaps_enabled: z.boolean().default(true),
     selection: selectionSchema.nullable().default(null),
     time_zone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').nullable().default(null),
   })

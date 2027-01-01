@@ -90,7 +90,7 @@ class VoiceController(
         val order = talk.order
         start(VoiceState(VoiceMode.Talk, talk.id.takeIf { talk.made }, fresh = talk.fresh, known = order.known)) {
             if (!talk.made) {
-                chat.create(CreateRequest(talk.id, order.selection, order.project, order.temporary.takeIf { it }, order.fleetAdmin.takeIf { it }))?.let { return@start VoiceEnd.NotMade(it) }
+                chat.create(CreateRequest(talk.id, order.selection, order.project, order.temporary.takeIf { it }, order.fleetAdmin.takeIf { it }, order.memoryOff.takeIf { it }))?.let { return@start VoiceEnd.NotMade(it) }
                 talk.made = true
                 if (line !== this) return@start null
                 talk.fresh = true

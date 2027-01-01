@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -267,6 +268,26 @@ class ChatUiTest {
         tap("chat-send")
         until("sent again") { server.requests("POST", "/chat/conversations").size == 2 }
         assertEquals(made.getString("id"), JSONObject(server.requests("POST", "/chat/conversations")[1].body).getString("id"))
+    }
+
+    /** It stays in the list, unlike a temporary one, so the server has to be told. */
+    @Test fun aChatWithoutMemorySaysSoAndCanBeSwitchedBack() {
+        conversation("c", "Roses", words("q", "user", "Hello"), words("a", "assistant", "Hi", "q"), extra = ""","memory_off":true""")
+        list(row("c", "Roses"))
+        launch(link("orchestrator://iris"))
+        waitFor("chat-greeting")
+        tap("chat-add")
+        waitFor("chat-add-sheet")
+        compose.onNodeWithTag("chat-memory-off").performScrollTo().performClick()
+        compose.screenshot("chat-memory-off")
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        waitFor("chat-memory-off-on")
+        waitFor("chat-memory-off-note")
+        server.respond("POST", "/chat/conversations") { CompanionTestServer.error(503, "chat_disabled", "The chat is switched off") }
+        compose.onNodeWithTag("chat-field").performTextInput("Without prejudice")
+        tap("chat-send")
+        waitFor("chat-problem")
+        assertTrue(JSONObject(server.requests("POST", "/chat/conversations").single().body).getBoolean("memory_off"))
     }
 
     /** A message that is sent before the conversation is known would begin a second branch and hide the rest. */

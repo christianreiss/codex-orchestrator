@@ -16,6 +16,7 @@
   import HistoryImportDialog from "./HistoryImportDialog.svelte";
   import ModelChip from "./ModelChip.svelte";
   import NotifySetting from "./NotifySetting.svelte";
+  import RecapSetting from "./RecapSetting.svelte";
   import CreditSetting from "./CreditSetting.svelte";
   import VoiceSettings from "./VoiceSettings.svelte";
   import { chatUi } from "./state.svelte.ts";
@@ -72,7 +73,7 @@
   <Sheet.Content class="w-full sm:max-w-lg" focusSelf tabindex={-1}>
     <Sheet.Header>
       <Sheet.Title>Chat settings</Sheet.Title>
-      <Sheet.Description class="sr-only">Memory, instructions, default model, API credit, voice, notifications and import.</Sheet.Description>
+      <Sheet.Description class="sr-only">Memory, notes from your other chats, instructions, default model, API credit, voice, notifications and import.</Sheet.Description>
     </Sheet.Header>
     {#if settings.isError || memories.isError}
       <StateBlock state="error" message="Could not load your settings" cause={settings.error ?? memories.error} onRetry={() => { void settings.refetch(); void memories.refetch(); }} />
@@ -87,7 +88,7 @@
             <Switch aria-label="Use memory" checked={settings.data.memory_enabled} disabled={saving === "memory"} onCheckedChange={(next) => void save("memory", { memory_enabled: Boolean(next) })} />
           </span>
         </div>
-        {#if !settings.data.memory_enabled}<p class="text-body-sm text-muted-foreground">Memory is off: answers do not use these.</p>{/if}
+        {#if !settings.data.memory_enabled}<p class="text-body-sm text-muted-foreground">Memory is off: answers use neither these nor the notes from your other chats.</p>{/if}
         {#if failure?.at === "memory"}<p class="text-body-sm text-destructive" role="alert">{failure.text}</p>{/if}
         {#if memories.data.memories.length}
           <ul class="divide-y">
@@ -118,6 +119,8 @@
         </form>
         {#if failure?.at === "add"}<p class="text-body-sm text-destructive" role="alert">{failure.text}</p>{/if}
       </section>
+
+      <RecapSetting enabled={settings.data.recaps_enabled} memory={settings.data.memory_enabled} busy={saving === "recaps"} failure={failure?.at === "recaps" ? failure.text : ""} onswitch={(next) => void save("recaps", { recaps_enabled: next })} />
 
       <form class="mt-6 space-y-2" novalidate onsubmit={(event) => { event.preventDefault(); void save("instructions", { instructions: instructions! }); }}>
         <label class="block text-h2" for="chat-instructions">Your instructions</label>

@@ -121,7 +121,7 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
   app.post('/admin/chat/conversations', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const input = parse(createSchema, req.body);
     if (input.fleet_admin) chat.admin.assertOffered(user(req));
-    return ok(await store.create(user(req), input.id, input.selection ? await chat.engines.resolve(input.selection) : null, { projectId: input.project_id, temporary: input.temporary, fleetAdmin: input.fleet_admin }));
+    return ok(await store.create(user(req), input.id, input.selection ? await chat.engines.resolve(input.selection) : null, { projectId: input.project_id, temporary: input.temporary, fleetAdmin: input.fleet_admin, memoryOff: input.memory_off }));
   });
   app.get('/admin/chat/conversations/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
     ok({ ...(await store.detail(user(req), id(req))), documents: await chat.documents.of({ userId: user(req), conversationId: id(req) }) }));
@@ -465,9 +465,17 @@ export async function registerAdminChatRoutes(app: FastifyInstance, ctx: RouteCo
     await store.forget(user(req), id(req));
     return ok({ memories: await store.memories(user(req)) });
   });
+  app.get('/admin/chat/recaps', { preHandler: [app.requireAdmin, enabled] }, async (req) =>
+    ok(await store.listRecaps(user(req), parse(z.object({ cursor: z.coerce.number().int().min(0).default(0) }).passthrough(), req.query).cursor)));
+  app.delete('/admin/chat/recaps/:id', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
+    await store.dropRecap(user(req), id(req));
+    return ok({ deleted: true });
+  });
   app.get('/admin/chat/settings', { preHandler: [app.requireAdmin, enabled] }, async (req) => ok(await store.settings(user(req))));
   app.put('/admin/chat/settings', { preHandler: [app.requireAdmin, enabled] }, async (req) => {
     const settings = parse(settingsSchema, req.body);
+    // An app from before this switch sends the record without it and must not turn it back on.
+    if ((req.body as { recaps_enabled?: unknown }).recaps_enabled === undefined) settings.recaps_enabled = (await store.settings(user(req))).recaps_enabled;
     if (settings.selection) settings.selection = await chat.engines.resolve(settings.selection);
     await store.saveSettings(user(req), settings);
     return ok(settings);

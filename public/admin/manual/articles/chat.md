@@ -3,7 +3,7 @@ title: Chat
 section: Work
 order: 170
 summary: Iris Chat, a general assistant with its own conversations and memory: asking, speaking, files, projects, scheduled tasks, notifications and what it remembers.
-sources: frontend/src/lib/components/chat/HandOver.svelte, api/src/services/chat/handover.ts, frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, frontend/src/lib/components/chat/CreditSetting.svelte, api/src/services/chat/credit.ts, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ProjectSharing.svelte, frontend/src/lib/components/chat/SaveToProject.svelte, api/src/services/chat/project-connection.ts, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js, frontend/src/lib/components/chat/TalkView.svelte, frontend/src/lib/components/chat/VoiceSetup.svelte, frontend/src/lib/components/chat/VoiceSettings.svelte, frontend/src/lib/components/chat/voice.svelte.ts, frontend/src/lib/chat/voice.ts, frontend/static/chat-voice-worklet.js, api/src/services/chat/talk.ts
+sources: frontend/src/lib/components/chat/HandOver.svelte, api/src/services/chat/handover.ts, frontend/src/lib/components/chat/DocumentPanel.svelte, frontend/src/lib/components/chat/FilePreview.svelte, frontend/src/lib/components/chat/ChatView.svelte, frontend/src/lib/components/chat/ChatComposer.svelte, frontend/src/lib/components/chat/ConversationList.svelte, frontend/src/lib/components/chat/MemorySheet.svelte, frontend/src/lib/components/chat/RecapSetting.svelte, api/src/services/chat/recaps.ts, frontend/src/lib/components/chat/CreditSetting.svelte, api/src/services/chat/credit.ts, api/src/services/chat/service.ts, api/src/services/chat/agents.ts, api/src/services/chat/actions.ts, frontend/src/lib/components/chat/ActionCard.svelte, frontend/src/lib/components/chat/ImportDialog.svelte, frontend/src/lib/components/chat/ProjectPage.svelte, frontend/src/lib/components/chat/ProjectSharing.svelte, frontend/src/lib/components/chat/SaveToProject.svelte, api/src/services/chat/project-connection.ts, frontend/src/lib/components/chat/ScheduledPage.svelte, frontend/src/lib/components/chat/HistoryImportDialog.svelte, frontend/src/lib/components/chat/NotifySetting.svelte, frontend/src/lib/chat/history-reader.ts, frontend/static/chat-sw.js, frontend/src/lib/components/chat/TalkView.svelte, frontend/src/lib/components/chat/VoiceSetup.svelte, frontend/src/lib/components/chat/VoiceSettings.svelte, frontend/src/lib/components/chat/voice.svelte.ts, frontend/src/lib/chat/voice.ts, frontend/static/chat-voice-worklet.js, api/src/services/chat/talk.ts
 ---
 
 **Iris Chat** is a general assistant beside the console. It answers on the
@@ -164,6 +164,16 @@ Switch on **Temporary** above a new chat. It is not listed, not searched, not
 remembered and cannot look into other chats. It is deleted 24 hours after it
 started; press **Keep** to keep it, or **Delete now** in the menu above it.
 
+## Chats without memory
+
+Switch off **Memory** above a chat when it should start without prejudice, or when
+nobody else needs to know of it. It then uses no memories and nothing from your
+other chats, and they learn nothing from it: nothing is saved, nothing is noted, and
+other chats cannot find it. Unlike a temporary chat it stays in your list, and your
+own search finds it. You can switch at any time. What was noted of the chat before is
+deleted when you switch it off; memories it had already saved stay under **Chat
+settings**. Your instructions, and those of a project, still apply.
+
 ## Projects
 
 A project gathers conversations that share instructions, files and memories.
@@ -208,6 +218,15 @@ ends them for this browser.
 Add, edit or delete entries, or switch memory off. **Your instructions** apply to
 every answer, and the default model is what a new conversation starts with.
 
+**From your other chats** is what the chat knows of earlier conversations. An hour
+after the last message it notes in a few lines what you told it, and every later chat
+knows of it: if you grew roses yesterday and get a horse today, it may warn you that
+horses eat roses. What you say in a project stays in the project. Passwords and keys
+are left out. Where a web page, a search or an agent had a say, only your own words
+are read, so nobody else can write into your later chats. Open the chat a note comes
+from, delete single notes, or switch them off. Chats you have not used for 90 days
+are not noted. Each note is a small request on your provider account.
+
 **Import** brings over what another assistant knows about you. Copy the text
 it shows into the other assistant, paste the answer back and press **Import**. A
 new conversation opens in which the chat saves what still holds and tells you
@@ -232,7 +251,7 @@ round.
   beside the page.
 - The plus in the field attaches photos, the camera and files, and holds the
   switches: web search, research, administration (here "Fleet admin") and, for a
-  new chat, a temporary one.
+  new chat, a temporary one. There you also switch memory off for a chat.
 - A talk goes on when the screen goes dark or you open another app; the
   notification ends it. When an agent calls you, the call goes first.
 - Other apps offer Iris Chat under **Share**. What you share becomes a draft; you

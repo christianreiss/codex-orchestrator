@@ -38,7 +38,8 @@ an owner; another user's id answers 404.
   told to by a page therefore cannot invent an address that carries data out.
 - Once a conversation holds text of a page, a search or an agent, a memory is saved only
   by a click and none is removed. Otherwise a page could write into every later
-  conversation. Every saved memory is shown in the conversation.
+  conversation. Every saved memory is shown in the conversation. The notes that are taken by
+  themselves keep the same line: there the model sees only what the user wrote ("Memory").
 - `secret_*` and `memory_*` are never chat tools.
 - What acts outside the conversation waits for a click: giving an agent work,
   starting one, changing fleet knowledge, every change of the installation ("Fleet admin"), and saving a memory once somebody else has a
@@ -150,6 +151,47 @@ list of sources. A report without a single source fails with `no_sources`.
 A restart continues from the stored findings, at most three times. Stopping ends it and
 keeps nothing but the progress line.
 
+## Memory
+
+Two things outlive a conversation, and the user can look through, change and delete both in the
+chat settings.
+
+**Memories** are single facts the model saves with `remember` while it answers.
+
+**Notes** tell every later conversation what came up in this one (`services/chat/recaps.ts`), so
+that who grew roses yesterday and gets a horse today hears that horses eat roses.
+
+- **When.** An hour after the last message. Goes the conversation on, the note is written anew
+  after the next hour of rest, from the old note and what is new. Nothing is noted of a
+  conversation that has rested for more than 90 days, which also keeps a large import from
+  costing anything.
+- **What.** One sentence with the heart of it and up to eight points: what the user told, has,
+  plans, decided or left open. A conversation without any of it gets no note, and one where the
+  user wrote nothing new (a scheduled task, an agent's message) is not even looked at.
+- **Who writes it.** A middle model of the conversation's engine, one conversation at a time,
+  without tools and without web search. While no account can answer, all notes wait half an hour.
+- **Nobody else gets in.** Once a page, a search, a program, an agent or a tool that reads
+  elsewhere had a say, in a project shared with agents and in an imported conversation, the
+  model sees only the user's own messages and no answer. The title is not used either, because it
+  is made from the answer too.
+- **Where they go.** Into the instructions of every answer, the newest first, up to 24,000
+  characters: the first 16,000 with their points, the rest as one sentence each. What no longer
+  fits is found with `search_chats`. What was said in a project stays in the project; its
+  conversations also know the notes from outside. The project a conversation is in now counts.
+- **The prompt cache.** A running conversation gets a note first written after it began only the
+  next day, when its instructions change anyway.
+- **Gone with the conversation.** A note belongs to its conversation and is deleted with it.
+  Deleted alone, only what is written from then on may be noted again.
+
+**Without memory.** The switch **Memory** above a conversation turns both off for it
+(`memory_off`): it gets no memories and no notes and cannot search or read other chats, and it
+leaves nothing either. It saves no memory, gets no note (an existing one is deleted at once), and
+other chats cannot find it. It stays in the list, and the user's own search finds it. The user's
+instructions and the instructions and files of a project still hold. Switched on again, the whole
+conversation is noted after its next rest.
+
+`memory_enabled` turns both off for all conversations, `recaps_enabled` only the notes.
+
 ## Projects
 
 A project gathers conversations that share instructions, files and memories. A
@@ -221,7 +263,8 @@ the server writes which fleet project has the material.
   summary grows with the conversation. The page still shows everything.
 - **Temporary chats** (`temporary: true` on creation) are not listed, not searched, not
   remembered and cannot look into other chats. They are deleted 24 hours after their
-  start, unless the user keeps them (`PATCH {temporary: false}`).
+  start, unless the user keeps them (`PATCH {temporary: false}`). To keep a chat in the list and
+  only out of the memory, see "Without memory".
 - **Export**: the branch on show as Markdown, Word or PDF, with documents and programs.
 - **Import**: the page reads the export file of claude.ai or ChatGPT in the browser and
   sends the conversations the user picked, up to 100 or 40 MB at a time. The server keeps
@@ -513,9 +556,9 @@ the standard envelope. While the module is off, everything except `status` answe
 | --- | --- |
 | `GET /status` | Availability, engines, models, limits (below) |
 | `GET /conversations?archived=0&query=&cursor=&project=` | `{conversations, next_cursor}`, pinned first, then newest; 50 a page; `query` matches titles |
-| `POST /conversations` `{id, selection?, project_id?, temporary?, fleet_admin?}` | Creates one; `id` is a client UUID, a repeat returns the same |
+| `POST /conversations` `{id, selection?, project_id?, temporary?, fleet_admin?, memory_off?}` | Creates one; `id` is a client UUID, a repeat returns the same |
 | `GET /conversations/:id` | `{conversation, messages, run, documents}`: the active branch, oldest first; `documents: DocumentRef[]`, newest first |
-| `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?, project_id?, temporary?: false, fleet_admin?}`; switching on without `chatty.use` is 403 |
+| `PATCH /conversations/:id` | `{title?, pinned?, archived?, selection?, project_id?, temporary?: false, fleet_admin?, memory_off?}`; switching on without `chatty.use` is 403 |
 | `GET /conversations/:id/export?format=` | `md`, `docx` or `pdf` |
 | `GET /search?query=&project=` | `{results: SearchResult[], complete}`: at most 40, one per conversation |
 | `GET /projects`, `POST /projects` `{name, instructions?}` | `{projects: Project[], can_connect}`; a `ProjectView`. `can_connect`: this user may share a project with agents |
@@ -553,7 +596,8 @@ the standard envelope. While the module is off, everything except `status` answe
 | `POST /documents/:id/handover` `{id, version, task, to}` or `{…, start: {host_id, engine, title, directory?}}` | Gives the document to an agent → the `Action`, already carried out |
 | `DELETE /files/:id` | Discards an unsent file |
 | `GET /memories`, `POST /memories` `{text}`, `PATCH /memories/:id` `{text}`, `DELETE /memories/:id` | What the chat remembers about the user |
-| `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, selection, time_zone}`; the page stores the browser's IANA time zone |
+| `GET /recaps?cursor=`, `DELETE /recaps/:id` | `{recaps: Recap[], next_cursor}`, the conversation used last first; `:id` is the conversation |
+| `GET /settings`, `PUT /settings` | `{instructions, memory_enabled, recaps_enabled, selection, time_zone}`; a `PUT` without `recaps_enabled` leaves it as it is; the page stores the browser's IANA time zone |
 | `POST /actions/:id/decision` `{approve, confirm_text?}` | Approves or declines a card → the `Action`. Only the first decision counts. `confirm_text`: the typed name of a dangerous change, otherwise 409 `chatty_confirm_text` |
 | `POST /conversations/:id/seen` | The user has seen it: clears `unread`, and within five seconds of the end of an answer nobody is notified |
 | `POST /voice/prepare` | Downloads the speech models → `Voice` (below) |
@@ -599,7 +643,10 @@ interface Conversation { id: string; title: string; selection: Selection | null;
   waiting_for: string[];                       // names of agents that still owe an answer
   project_id: string | null;
   temporary_until: string | null;              // a temporary chat is deleted then
-  fleet_admin: boolean }                       // the chat has Chatty's tools here
+  fleet_admin: boolean;                        // the chat has Chatty's tools here
+  memory_off: boolean }                        // uses no memory and leaves none
+interface Recap { conversation_id: string; title: string; project_id: string | null;
+  gist: string; points: string[]; updated_at: string }   // what later chats know of this one
 interface Project { id: string; name: string;
   conversations: number; files: number; created_at: string; updated_at: string;
   fleet: FleetLink | null;                     // null: private

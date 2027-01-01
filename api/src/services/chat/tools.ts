@@ -108,7 +108,8 @@ export class ChatTools {
   ) {
     const administers = ({ answer }: ToolSession) => admin.on(answer.conversationId);
     const args = z.record(z.string(), z.unknown()).default({}).describe('The arguments of that tool, as admin_find shows them');
-    const memory = (session: ToolSession) => session.memory, bus = () => agents.enabled(), code = (session: ToolSession) => session.code, past = (session: ToolSession) => !session.temporary;
+    // The switch of the conversation counts at every call, also in the middle of an answer.
+    const apart = ({ answer }: ToolSession) => store.memoryOff(answer.conversationId), memory = (session: ToolSession) => session.memory && !apart(session), bus = () => agents.enabled(), code = (session: ToolSession) => session.code, past = (session: ToolSession) => !session.temporary, others = (session: ToolSession) => !session.temporary && !apart(session);
     this.tools = {
       open_page: tool({
         description: 'Read a web page (HTML, text or PDF) as text. Only addresses from the user, from a search in this conversation, or linked on a page opened here.',
@@ -167,26 +168,26 @@ export class ChatTools {
         run: async ({ query }, { answer }) => data(await workspace.grep(answer, query)),
       }),
       search_chats: tool({
-        on: past,
+        on: others,
         description: "Search the user's earlier conversations. All words must stand in one message, so search for one or two telling words.",
         input: z.object({ query: line(300), project_only: z.boolean().optional().describe('Only conversations of the same project') }).strict(),
         label: ({ query }) => `Searched earlier chats: ${short(query)}`,
         run: async ({ query, project_only }, session) => {
           const { userId, conversationId } = session.answer;
-          const found = await store.search(userId, query, { limit: 12, projectId: project_only ? session.projectId : null, except: conversationId, around: 400 });
+          const found = await store.search(userId, query, { limit: 12, projectId: project_only ? session.projectId : null, except: conversationId, around: 400, known: true });
           // Those conversations may have read pages and heard agents.
           if (found.hits.length) session.foreign = true;
           return data(found.hits.map((hit) => ({ chat: hit.conversation_id, title: hit.title, when: hit.created_at.slice(0, 10), by: hit.role, excerpt: hit.excerpt })));
         },
       }),
       read_chat: tool({
-        on: past,
+        on: others,
         description: 'Read an earlier conversation found with search_chats.',
         input: z.object({ chat: z.guid(), offset: z.number().int().min(0).optional() }).strict(),
         label: () => 'Read an earlier chat',
         run: async ({ chat, offset = 0 }, session) => {
           const { conversation, messages } = await store.detail(session.answer.userId, chat.toLowerCase());
-          if (conversation.temporary_until) return refuse('There is no such chat.');
+          if (conversation.temporary_until || conversation.memory_off) return refuse('There is no such chat.');
           session.foreign = true;
           const text = messages.map((message) => `[${message.role}, ${message.created_at.slice(0, 10)}]\n${textOf(message.parts)}`).join('\n\n'), end = Math.min(text.length, offset + RESULT_CHARS);
           return { text: `${conversation.title}\n\n${text.slice(offset, end)}${end < text.length ? `\n\n(Goes on at offset ${end} of ${text.length}.)` : ''}` };

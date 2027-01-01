@@ -4,7 +4,7 @@
  * user it acts for, and a row of somebody else does not exist for it.
  */
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { chatConversations, chatDocumentVersions, chatFiles, chatMemories, chatMessages, chatRuns, chatUserSettings } from '../../db/schema.js';
 import { mutateOwnerState, requireOwnerRuntime, type OwnerMutationContext } from '../../control-plane/state/runtime.js';
@@ -29,8 +29,11 @@ import {
   MAX_CONVERSATIONS,
   TEMPORARY_MS,
   MAX_MEMORIES,
+  MAX_RECAPS,
   MAX_RUNS_PER_USER,
   PAGE,
+  RECAP_KEEP_MS,
+  RECAP_REST_MS,
   settingsSchema,
   UNSENT_FILE_MS,
   type ChatSelection,
@@ -43,6 +46,8 @@ import {
   type MessageStatus,
   type MessageView,
   type ProjectFile,
+  type Recap,
+  type RecapView,
   type RetryInput,
   type RunView,
   type SendInput,
@@ -60,6 +65,10 @@ const nowIso = () => new Date().toISOString();
 const EMPTY: MessageBody = { parts: [], files: [], usage: null, error: null };
 const byAge = (a: { createdAt: string; id: string }, b: { createdAt: string; id: string }) =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+/** Whether somebody other than the user had a say: an agent wrote, or an answer read a page, a search or another chat. */
+export const heardOthers = (messages: readonly Pick<StoredMessage, 'role' | 'body'>[]) =>
+  messages.some(({ role, body }) => role === 'agent' || !!body.links || body.parts.some((part) => part.type === 'search'));
 
 /** The messages from the root to `head`, oldest first. */
 export function branchOf<T extends Node>(nodes: ReadonlyMap<string, T>, head: string | null): T[] {
@@ -148,6 +157,7 @@ export class ChatStore {
       project_id: row.projectId,
       temporary_until: row.temporaryUntil,
       fleet_admin: row.fleetAdmin === 1,
+      memory_off: row.memoryOff === 1,
     };
   }
   async list(userId: number, filter: { archived: boolean; query: string; cursor: number; project?: string }) {
@@ -173,6 +183,9 @@ export class ChatStore {
   fleetAdmin(conversationId: string, snapshot: Pick<OwnerStateSnapshot, 'table'> = this.snapshot): boolean {
     return snapshot.table('chatConversations').get(conversationId)?.fleetAdmin === 1;
   }
+  memoryOff(conversationId: string): boolean {
+    return this.snapshot.table('chatConversations').get(conversationId)?.memoryOff === 1;
+  }
   headOf(conversationId: string): string | null {
     return this.snapshot.table('chatConversations').get(conversationId)?.headMessageId ?? null;
   }
@@ -183,13 +196,14 @@ export class ChatStore {
   private assertProject(userId: number, id: string | null | undefined, snapshot: Pick<OwnerStateSnapshot, 'table'> = this.snapshot): void {
     if (id && snapshot.table('chatProjects').get(id)?.userId !== userId) throw new NotFoundError('Project not found');
   }
-  async create(userId: number, id: string, selection: ChatSelection | null, options: { projectId?: string | null; temporary?: boolean; fleetAdmin?: boolean } = {}): Promise<ConversationView> {
+  async create(userId: number, id: string, selection: ChatSelection | null, options: { projectId?: string | null; temporary?: boolean; fleetAdmin?: boolean; memoryOff?: boolean } = {}): Promise<ConversationView> {
     if (!this.snapshot.table('chatConversations').get(id)) {
       const now = nowIso();
       const row: typeof chatConversations.$inferSelect = {
         id, userId, titleEnc: this.seal('New chat'), titleSource: 'auto', selection, pinned: 0, archivedAt: null,
         headMessageId: null, lastAccountId: null, createdAt: now, updatedAt: now, webSearch: 1, unread: 0, autoTurns: 0,
         projectId: options.projectId ?? null, temporaryUntil: options.temporary ? new Date(Date.now() + TEMPORARY_MS).toISOString() : null, summaryEnc: null, summaryUntil: null, importKey: null, fleetAdmin: options.fleetAdmin ? 1 : 0,
+        memoryOff: options.memoryOff ? 1 : 0, recapEnc: null, recapUntil: null,
       };
       await mutateOwnerState(this.owner, {
         kind: 'chat.create',
@@ -210,7 +224,7 @@ export class ChatStore {
     const row = this.conversation(userId, id);
     return this.view(row, (await this.titles([id])).get(id) ?? '');
   }
-  async patch(userId: number, id: string, change: { title?: string; pinned?: boolean; archived?: boolean; selection?: ChatSelection; project_id?: string | null; temporary?: false; fleet_admin?: boolean }) {
+  async patch(userId: number, id: string, change: { title?: string; pinned?: boolean; archived?: boolean; selection?: ChatSelection; project_id?: string | null; temporary?: false; fleet_admin?: boolean; memory_off?: boolean }) {
     this.conversation(userId, id);
     await mutateOwnerState(this.owner, {
       kind: 'chat.patch',
@@ -226,6 +240,8 @@ export class ChatStore {
           ...(change.project_id === undefined ? {} : { projectId: change.project_id }),
           ...(change.temporary === undefined ? {} : { temporaryUntil: null }),
           ...(change.fleet_admin === undefined ? {} : { fleetAdmin: change.fleet_admin ? 1 : 0 }),
+          // The note goes with the memory. Switched on again, the conversation is looked at from its beginning.
+          ...(change.memory_off === undefined ? {} : { memoryOff: change.memory_off ? 1 : 0, ...(change.memory_off ? { recapEnc: null, recapUntil: null } : {}) }),
         });
         return null;
       },
@@ -392,8 +408,10 @@ export class ChatStore {
             throw new NotFoundError('File not found');
           if (row.conversationId === null) stageUpdate(c, 'chatFiles', file.id, { conversationId: id });
         }
+        const { headMessageId, recapUntil } = this.conversation(userId, id, c.draft);
         const now = this.stageRun(c, userId, id, answerId, input);
-        if (task) stageUpdate(c, 'chatConversations', id, { unread: 1 });
+        // The words of a task tell nothing new about the user; what they wrote before it still waits for its note.
+        if (task) stageUpdate(c, 'chatConversations', id, { unread: 1, ...(recapUntil === headMessageId ? { recapUntil: answerId } : {}) });
         this.stageMessage(c, {
           id: questionId, conversationId: id, userId, parentId, role: 'user', status: 'complete',
           clientMessageId: input.client_message_id, createdAt: now,
@@ -489,14 +507,14 @@ export class ChatStore {
 
   // --- search, summary, import
 
-  /** Conversations a search may look into, newest first. */
-  private searchable(userId: number, projectId: string | null, except?: string) {
+  /** Conversations a search may look into, newest first. `known`: only what other conversations may know of. */
+  private searchable(userId: number, projectId: string | null, except?: string, known = false) {
     return this.snapshot.table('chatConversations').by('userId', userId)
-      .filter((row) => !row.temporaryUntil && row.headMessageId !== null && row.id !== except && (!projectId || row.projectId === projectId))
+      .filter((row) => !row.temporaryUntil && row.headMessageId !== null && row.id !== except && (!projectId || row.projectId === projectId) && !(known && row.memoryOff))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((row) => row.id);
   }
-  async search(userId: number, query: string, options: { limit: number; projectId?: string | null; except?: string; around?: number }) {
-    const found = await searchMessages(this.db, this.keyring, this.searchable(userId, options.projectId ?? null, options.except), query, options.limit, options.around);
+  async search(userId: number, query: string, options: { limit: number; projectId?: string | null; except?: string; around?: number; known?: boolean }) {
+    const found = await searchMessages(this.db, this.keyring, this.searchable(userId, options.projectId ?? null, options.except, options.known), query, options.limit, options.around);
     const titles = await this.titles(found.hits.map((hit) => hit.conversation_id));
     return { ...found, hits: found.hits.map((hit) => ({ ...hit, title: titles.get(hit.conversation_id) ?? '' })) };
   }
@@ -551,6 +569,7 @@ export class ChatStore {
             id, userId, titleEnc: this.seal(conversation.title.trim() || firstTitle(conversation.messages[0]!.text, [])), titleSource: 'user', selection: null, pinned: 0, archivedAt: conversation.archived ? conversation.updated_at : null,
             headMessageId: parentId, lastAccountId: null, createdAt: conversation.created_at, updatedAt: conversation.updated_at, webSearch: 1, unread: 0, autoTurns: 0,
             projectId: conversation.project_id, temporaryUntil: null, summaryEnc: null, summaryUntil: null, importKey: conversation.importKey, fleetAdmin: 0,
+            memoryOff: 0, recapEnc: null, recapUntil: null,
           };
           c.draft.upsert('chatConversations', row);
           c.write((tx) => tx.insert(chatConversations).values(row));
@@ -814,6 +833,90 @@ export class ChatStore {
     return waiting.length ? Math.min(...waiting) + UNSENT_FILE_MS : null;
   }
 
+  // --- notes for later conversations (written by recaps.ts)
+
+  /** Whether a conversation leaves a note at all: the user's switches, its own, and that it stays. */
+  private noted(row: Pick<typeof chatConversations.$inferSelect, 'userId' | 'temporaryUntil' | 'memoryOff'>, snapshot: Pick<OwnerStateSnapshot, 'table'>): boolean {
+    const settings = snapshot.table('chatUserSettings').get(row.userId);
+    return !row.temporaryUntil && !row.memoryOff && settings?.memoryEnabled !== 0 && settings?.recapsEnabled !== 0;
+  }
+  /** Conversations with something new since their last note, and when each has rested long enough. */
+  toRecap(snapshot = this.snapshot, now = Date.now()): Array<{ id: string; head: string; at: number }> {
+    const runs = snapshot.table('chatRuns');
+    return snapshot.table('chatConversations').all().flatMap((row) => {
+      if (!row.headMessageId || row.headMessageId === row.recapUntil || !this.noted(row, snapshot)) return [];
+      const at = Date.parse(row.updatedAt);
+      if (at < now - RECAP_KEEP_MS || runs.by('conversationId', row.id).length || !this.allowed(row.userId, snapshot)) return [];
+      return [{ id: row.id, head: row.headMessageId, at: at + RECAP_REST_MS }];
+    });
+  }
+  async recap(conversationId: string): Promise<Recap | null> {
+    const [row] = await this.db.select({ recap: chatConversations.recapEnc }).from(chatConversations).where(eq(chatConversations.id, conversationId)).limit(1);
+    return row?.recap ? this.open<Recap>(row.recap) : null;
+  }
+  /** Notes what was said up to `head`. Nothing happens when the conversation moved on or the note is not wanted any more. */
+  async saveRecap(conversationId: string, head: string, before: string | null, recap: Recap | null): Promise<void> {
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.recap',
+      payload: { id: conversationId },
+      prepare: (c) => {
+        const row = c.draft.table('chatConversations').get(conversationId);
+        if (row && row.headMessageId === head && row.recapUntil === before && this.noted(row, c.draft))
+          stageUpdate(c, 'chatConversations', conversationId, { recapEnc: recap && this.seal(recap), recapUntil: head });
+        return null;
+      },
+    });
+  }
+  /** Conversations with a note, the one used last first. */
+  private recapped(userId: number, wanted: (row: ReturnType<ChatStore['conversation']>) => boolean) {
+    return this.snapshot.table('chatConversations').by('userId', userId).filter((row) => row.recapUntil !== null && !row.memoryOff && !row.temporaryUntil && wanted(row)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+  private async openRecaps(ids: readonly string[]): Promise<Map<string, Recap>> {
+    if (!ids.length) return new Map();
+    const rows = await this.db.select({ id: chatConversations.id, recap: chatConversations.recapEnc }).from(chatConversations).where(and(inArray(chatConversations.id, [...ids]), isNotNull(chatConversations.recapEnc)));
+    return new Map(rows.map((row) => [row.id, this.open<Recap>(row.recap!)]));
+  }
+  /**
+   * What this conversation may know of the others, the newest note first. What was said in a project stays there. A
+   * note first written after this conversation began waits for the next day: the instructions change with the day
+   * anyway, and in between the provider's prompt cache holds.
+   */
+  async recapsFor(userId: number, conversationId: string, dayOf: (iso: string) => string): Promise<Recap[]> {
+    const { projectId, createdAt } = this.conversation(userId, conversationId), today = dayOf(nowIso());
+    const rows = this.recapped(userId, (row) => row.id !== conversationId && (row.projectId === null || row.projectId === projectId)).slice(0, MAX_RECAPS);
+    return [...(await this.openRecaps(rows.map((row) => row.id))).values()]
+      .filter((recap) => recap.since <= createdAt || dayOf(recap.since) < today)
+      .sort((a, b) => b.at.localeCompare(a.at) || b.since.localeCompare(a.since));
+  }
+  /** For the user to look through. */
+  async listRecaps(userId: number, cursor: number): Promise<{ recaps: RecapView[]; next_cursor: number | null }> {
+    const rows = this.recapped(userId, () => true), recaps: RecapView[] = [];
+    // A conversation without anything worth a note was looked at too, so a page is filled from as many as it takes.
+    let at = cursor;
+    while (at < rows.length && recaps.length < PAGE) {
+      const part = rows.slice(at, at + PAGE - recaps.length), ids = part.map((row) => row.id), [notes, titles] = [await this.openRecaps(ids), await this.titles(ids)];
+      for (const row of part) {
+        const note = notes.get(row.id);
+        if (note) recaps.push({ conversation_id: row.id, title: titles.get(row.id) ?? '', project_id: row.projectId, gist: note.gist, points: note.points, updated_at: note.at });
+      }
+      at += part.length;
+    }
+    return { recaps, next_cursor: at < rows.length ? at : null };
+  }
+  /** Removes the note. What is written in the conversation from now on may be noted again. */
+  async dropRecap(userId: number, id: string): Promise<void> {
+    this.conversation(userId, id);
+    await mutateOwnerState(this.owner, {
+      kind: 'chat.recap.drop',
+      payload: { userId, id },
+      prepare: (c) => {
+        const { headMessageId } = this.conversation(userId, id, c.draft);
+        stageUpdate(c, 'chatConversations', id, { recapEnc: null, recapUntil: headMessageId });
+        return null;
+      },
+    });
+  }
+
   // --- memory and settings
 
   /** Those that hold everywhere, or those of one project. */
@@ -863,12 +966,12 @@ export class ChatStore {
   async settings(userId: number): Promise<ChatSettings> {
     const [row] = await this.db.select().from(chatUserSettings).where(eq(chatUserSettings.userId, userId)).limit(1);
     if (!row) return settingsSchema.parse({});
-    return { instructions: this.open<string>(row.instructionsEnc), memory_enabled: row.memoryEnabled === 1, selection: row.selection, time_zone: row.timeZone };
+    return { instructions: this.open<string>(row.instructionsEnc), memory_enabled: row.memoryEnabled === 1, recaps_enabled: row.recapsEnabled === 1, selection: row.selection, time_zone: row.timeZone };
   }
   async saveSettings(userId: number, settings: ChatSettings): Promise<void> {
     const row: typeof chatUserSettings.$inferSelect = {
       userId, instructionsEnc: this.seal(settings.instructions), memoryEnabled: settings.memory_enabled ? 1 : 0,
-      selection: settings.selection, timeZone: settings.time_zone, updatedAt: nowIso(),
+      selection: settings.selection, timeZone: settings.time_zone, recapsEnabled: settings.recaps_enabled ? 1 : 0, updatedAt: nowIso(),
     };
     await mutateOwnerState(this.owner, {
       kind: 'chat.settings',
