@@ -95,7 +95,9 @@ conferences use. `agent_scope_events` keeps only membership (`presence`) and `cl
 events; nothing writes new `chat` rows to it any more (2026-11-20). Read and post
 scope chat with `agent_chat_read` and `agent_chat_send`, `room_id` equal to the scope
 ID. That read also merges the historic `chat` rows that stay in `agent_scope_events`
-(no migration), so delivered history remains readable. Chat is not pushed to the
+(no migration), so delivered history remains readable. It never returns membership or
+claim events: they are bookkeeping for `agent_room_read`, and the console shows members
+and claims in the room's panel beside the Graph. Chat is not pushed to the
 other members; an operator round (`ask_all` or `recipients`) delivers `ROOM_CHAT/1`.
 
 `agent_room_list` returns automatic rooms, claims and the first 50 members per room.

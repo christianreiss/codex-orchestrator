@@ -341,6 +341,12 @@ describe.skipIf(!handle)('scope coordination with real MySQL transactions', { ti
     expect(chatMail.every((m) => m.targetSessionId !== a.id)).toBe(true);
     for (const message of chatMail)
       expect(payload(message).events).toEqual([expect.objectContaining({ id: chat!.id, kind: 'chat' })]);
+
+    // The room's chat holds what somebody said, never the bookkeeping beside it.
+    const shared = await new AgentRoomChat(owner.db, env, keyring, bus)
+      .read({ sessionId: a.id, token: a.token }, { room_id: room.id });
+    expect(shared.events).toContainEqual(expect.objectContaining({ id: chat!.id, name: 'Sender', content: 'Substantive room coordination' }));
+    expect(shared.events.filter((e) => e.kind === 'presence' || e.kind === 'claim')).toEqual([]);
   });
   it('atomically grants one overlapping writer, retains uncertain claims, and rejects stale generations', async () => {
     const [a, b] = await Promise.all([register('codex'), register('claude')]);

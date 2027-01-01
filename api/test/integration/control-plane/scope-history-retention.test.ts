@@ -243,6 +243,12 @@ describe.skipIf(!config)('cold scope history on MySQL', () => {
 
       const rooms = new AgentRoomChat(db, env, keyring, {} as AgentMessagingService);
       const actor = { adminId: 987654, name: 'Scope history operator' };
+      // Membership and claims are no conversation; historic chat among them stays readable, page by page.
+      expect((await rooms.read(actor, { room_id: history, limit: 3 })).events).toEqual([]);
+      await pool.query("UPDATE agent_scope_events SET kind='chat',body_enc=? WHERE scope_id=? ORDER BY sequence DESC LIMIT 6", [
+        encrypt(JSON.stringify({ name: 'Ada', content: 'cold history' }), keyring),
+        history,
+      ]);
       const recent = await rooms.read(actor, { room_id: history, limit: 3 });
       expect(recent.events).toHaveLength(3);
       const older = await rooms.read(actor, { room_id: history, limit: 3, before: recent.next_before! });

@@ -103,8 +103,9 @@ A part whose read failed says so with Retry; the other parts stay.
 
 ## Agents
 
-One list of agents and rooms, as on the console. The search field stands under the title, the filter beside it (agents or
-rooms, one engine). What is narrowed stands below as a chip that takes it back.
+The page begins with the agents alone. The search field stands under the title, the filter beside it: agents (the default),
+rooms or all, and one engine. The choice stays until the app is closed. What is narrowed stands below as a chip that takes it
+back. A search also finds rooms by name. An account that may not see agents gets its rooms without choosing them.
 
 - **Needs you:** agents that wait for an answer, failed sends and starts with an unknown outcome. Access requests and
   sign-ins stand on Overview, at their host and at their account. What a filter hides here leaves one line with the way back.
@@ -604,6 +605,7 @@ configuration and restart the API. The companion tables are additive, so an olde
 
 ## History
 
+- 1.3.1 (2027-01-01) begins the Agents page with agents alone; rooms are in its filter and in its search.
 - 1.3.0 (2026-12-29) brings Iris Chat: conversations with a model, by typing or by voice, with files, documents, projects and
   scheduled tasks; push protocol 6; "Share" of other apps; Settings moves to a gear on Overview on phones with the chat.
 - 1.2.0 (2026-12-29) lets agents call: ringing, a page to talk on, push protocol 5.

@@ -3,9 +3,12 @@ package io.uggs.orchestrator.feature.inbox
 import io.uggs.orchestrator.core.model.AgentsSnapshot
 import io.uggs.orchestrator.core.model.AppJson
 import io.uggs.orchestrator.core.model.Me
+import io.uggs.orchestrator.core.model.Room
+import io.uggs.orchestrator.core.model.RoomView
 import io.uggs.orchestrator.core.network.AppError
 import io.uggs.orchestrator.data.LoadStatus
 import io.uggs.orchestrator.data.Resource
+import io.uggs.orchestrator.data.rooms.RoomDirectory
 import io.uggs.orchestrator.domain.Fixtures.agent
 import io.uggs.orchestrator.domain.Fixtures.at
 import io.uggs.orchestrator.domain.Fixtures.now
@@ -78,6 +81,18 @@ class InboxListTest {
         assertEquals("a list that was never read says nothing about who is there", listOf("error:Agents", "section:Recent"), keys(unread))
         val failed = keys(state(ready, error = AppError.Offline))
         assertEquals("what was read before stays below the problem", listOf("error:Agents", "section:Ready", "agent:Carolina"), failed.take(3))
+    }
+
+    @Test fun thePageBeginsWithAgentsAlone() {
+        val crew = AppJson.decodeFromString(Room.serializer(), """{"id":"crew","kind":"group","title":"Release crew","status":"open","members":[{"id":"m","name":"Carolina","engine":"claude","reachable":true}]}""")
+        fun with(who: Me) = buildInboxUi(InboxSources(me = who, agents = Resource(AgentsSnapshot(listOf(ready)), now, LoadStatus.Idle), rooms = Resource(RoomDirectory(RoomView.Live, listOf(crew)), now, LoadStatus.Idle), now = now))
+        val both = with(me.copy(capabilities = me.capabilities + "agent_messaging.read"))
+        assertFalse("room:crew" in keys(both))
+        assertTrue("agent:Carolina" in keys(both))
+        assertFalse("the default narrows nothing", ListFilter().narrowed)
+        assertTrue("room:crew" in keys(both, ListFilter(kind = ChatKind.All)))
+        assertTrue("a search finds a room by its name", "room:crew" in keys(both, ListFilter("release")))
+        assertTrue("who may not see agents gets the rooms", "room:crew" in keys(with(me.copy(capabilities = listOf("agent_messaging.read")))))
     }
 
     @Test fun theFilterCountsItsOwnGroupsOnly() {

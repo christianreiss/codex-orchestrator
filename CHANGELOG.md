@@ -1,3 +1,8 @@
+# 2027-01-01
+
+- **A room shows only what was said in it.** Project and host rooms also listed the agents' internal bookkeeping as messages: a session ID as the author and a line such as "active · …", which meant that an agent had reserved files for its work. These entries are gone from the conversation, in the console and in the app. Who holds what stands, with the agent's name, under **Members and claims** beside the Graph. Migration 0246.
+- **Agents in the app begins with agents (app 1.3.1).** Rooms are one tap away in the filter beside the search, and a search still finds a room by its name. An account that may not see agents gets its rooms as before.
+
 # 2026-12-31
 
 - **Iris Chat can use up the monthly API credit first.** Anthropic keys come with a credit that lapses every month. Switch on **Chat settings → Use API credit first**, and Claude's answers, talks, research, scheduled tasks and titles are paid from it; when it is used up, the subscription takes over without a word. Keys without a credit are never used. **Details** under an answer says which of the two paid. The switch is off at first, and your apps' API keys are not affected.

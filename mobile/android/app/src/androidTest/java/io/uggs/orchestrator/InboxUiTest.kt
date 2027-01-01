@@ -341,6 +341,7 @@ class InboxUiTest {
         fleet.rooms += InboxFleet.roomJson("room-1", "Release crew", members = listOf(Triple("Operator", "server", false), Triple("Claudia", "claude", true), Triple("Tanja", "grok", false)),
             snippet = "Ready when you are.", author = "Claudia")
         start()
+        filter("filter-kind:all")
         waitFor("room:room-1")
         compose.screenshot("inbox-room")
         // Quiet (nobody working) but someone online: it stays.
@@ -360,6 +361,7 @@ class InboxUiTest {
         fleet.rooms += InboxFleet.roomJson("build-box", "Build host", kind = "host", members = members)
         fleet.approvals = true
         start()
+        filter("filter-kind:all")
         waitFor("section:ready")
         waitFor("room:room-1")
         waitFor("room:build-box")
@@ -387,6 +389,7 @@ class InboxUiTest {
         fleet.agents += InboxFleet.agentJson("olga", "Olga", "Invoice archive", state = "offline", summary = "Archived 120 invoices.")
         fleet.rooms += InboxFleet.roomJson("room-1", "Release crew", members = listOf(Triple("Claudia", "claude", true)))
         start()
+        filter("filter-kind:all")
         waitFor("room:room-1")
         Assert.assertFalse("who is offline is not listed", compose.exists("agent:olga"))
         search("invoice")
@@ -432,7 +435,9 @@ class InboxUiTest {
         InboxFleet.question(fleet.agent("gregor"), "Push the image?", "Push", "Wait")
         fleet.rooms += InboxFleet.roomJson("room-1", "Release crew", members = listOf(Triple("Claudia", "claude", true)))
         start()
-        waitFor("room:room-1")
+        waitFor("agent:$session")
+        Assert.assertFalse("the page begins with agents alone", compose.exists("room:room-1"))
+        Assert.assertFalse(compose.exists("narrowed-kind"))
         filter("filter-kind:rooms")
         compose.gone("agent:$session")
         waitFor("room:room-1")
@@ -454,6 +459,7 @@ class InboxUiTest {
         fleet.agents += InboxFleet.agentJson("olga", "Olga", "Nightly run", state = "ended", summary = "All 412 tests passed.")
         fleet.rooms += InboxFleet.roomJson("quiet", "Old release", members = listOf(Triple("Claudia", "claude", false)), snippet = "Done.", author = "Claudia")
         start()
+        filter("filter-kind:all")
         listTo("section:recent")
         Assert.assertFalse(compose.exists("agent:olga"))
         compose.onNodeWithTag("section:recent").performClick()
@@ -641,6 +647,7 @@ class InboxUiTest {
         fleet.rooms += InboxFleet.roomJson("quiet", "Nobody home", members = listOf(Triple("Operator", "server", true), Triple("Claudia", "claude", false)))
         fleet.rooms += InboxFleet.roomJson("busy", "Release crew", members = listOf(Triple("Claudia", "claude", true)))
         start()
+        filter("filter-kind:all")
         waitFor("room:busy")
         Assert.assertFalse("the operator alone does not keep a room listed", compose.exists("room:quiet"))
     }
@@ -650,6 +657,7 @@ class InboxUiTest {
         fleet.rooms += InboxFleet.roomJson("quiet", "Nobody home", members = listOf(Triple("Claudia", "claude", false)))
         fleet.rooms += InboxFleet.roomJson("busy", "Release crew", members = listOf(Triple("Claudia", "claude", true)))
         start()
+        filter("filter-kind:all")
         waitFor("room:busy")
         Assert.assertFalse(compose.exists("room:quiet"))
         Assert.assertTrue("the old server is asked for active rooms", server.requests("GET", "/rooms").any { it.query?.contains("view=active") == true })
@@ -829,6 +837,7 @@ class InboxUiTest {
         fleet.rooms += InboxFleet.roomJson("busy", "Release crew", members = listOf(Triple("Claudia", "claude", true), Triple("Kai", "codex", false)),
             snippet = "Release notes are ready.", author = "Claudia")
         start()
+        filter("filter-kind:all")
         waitFor("room:busy")
         compose.onNodeWithTag("room:busy").performTouchInput { longClick() }
         waitFor("sheet-inbox-quick")

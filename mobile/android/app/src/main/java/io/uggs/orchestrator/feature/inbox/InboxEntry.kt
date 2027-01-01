@@ -113,7 +113,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
- * The Agents page: agents and rooms in one list, with search and filter above it, as on the console. Who needs an answer
+ * The Agents page: the agents, and through the filter also the rooms, with search and filter above the list. Who needs an answer
  * stands first, then who works, who is ready, and Recent folded at the end.
  *
  * [selectedKey] is the conversation open in the detail pane of a two-pane window (null on phones and when none is open); the
@@ -190,7 +190,7 @@ fun InboxEntry(session: SessionGraph, nav: AppNavigator, selectedKey: String?, c
                 Modifier.contentWidth(MaxWidth.List).padding(horizontal = Layout.gutter).padding(top = Space.half, bottom = Space.s2),
                 filterLabel = stringResource(R.string.inbox_filter),
                 narrowed = buildList {
-                    if (filter.kind != ChatKind.All) add(narrowedTo(stringResource(filter.kind.label), "narrowed-kind") { filter = filter.copy(kind = ChatKind.All) })
+                    if (filter.kind == ChatKind.Rooms) add(narrowedTo(stringResource(filter.kind.label), "narrowed-kind") { filter = filter.copy(kind = ChatKind.Agents) })
                     filter.engine?.let { chosen -> add(narrowedTo(engineName(chosen), "narrowed-engine") { filter = filter.copy(engine = null) }) }
                 },
             ) { close ->

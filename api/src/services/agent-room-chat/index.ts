@@ -411,19 +411,16 @@ export class AgentRoomChat {
         .limit(body.limit + 1);
       const events = rows.map((r) => this.decode(r));
       if (room.kind === 'project' || room.kind === 'host') {
-        // Two bounded index ranges in one snapshot, including events a worker
-        // could move from pending to delivered while a history page is read.
-        const scopePage = (dispatched: number) => tx.select().from(agentScopeEvents)
+        // Historic chat only. Membership and claim events are bookkeeping, not
+        // something somebody said: `agent_room_read` returns them.
+        const old = await tx.select().from(agentScopeEvents)
           .where(and(
             eq(agentScopeEvents.scopeId, room.id),
-            eq(agentScopeEvents.dispatched, dispatched),
+            eq(agentScopeEvents.kind, 'chat'),
             before(agentScopeEvents.createdAt, agentScopeEvents.id),
           ))
           .orderBy(desc(agentScopeEvents.createdAt), desc(agentScopeEvents.id))
           .limit(body.limit + 1);
-        const old = (await scopePage(1).unionAll(scopePage(0)))
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
-          .slice(0, body.limit + 1);
         events.push(
           ...old.map((e) => {
             const b = JSON.parse(decrypt(e.bodyEnc, this.keyring));
@@ -432,7 +429,7 @@ export class AgentRoomChat {
               created_at: e.createdAt,
               actor: e.actor,
               name: b.name ?? e.actor,
-              content: b.content ?? [b.action, b.purpose, b.reason].filter(Boolean).join(' · '),
+              content: b.content ?? '',
               attachments: [],
               kind: e.kind,
             };
